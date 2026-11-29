@@ -79,9 +79,17 @@ def test_adverse_event_excerpt_only_returns_relevant_sentence() -> None:
 
 def test_anonymization_redacts_pii_and_preserves_specialty(monkeypatch: pytest.MonkeyPatch) -> None:
     class Analyzer:
-        def analyze(self, *, text: str, language: str, entities: list[str]) -> list[object]:
+        def analyze(
+            self,
+            *,
+            text: str,
+            language: str,
+            entities: list[str],
+            allow_list: list[str],
+        ) -> list[object]:
             assert language == "fr"
             assert entities == ["PERSON"]
+            assert allow_list == []
             return []
 
     class Anonymizer:
@@ -109,13 +117,15 @@ def test_anonymization_redacts_pii_and_preserves_specialty(monkeypatch: pytest.M
 
 def test_french_presidio_model_redacts_unlabelled_patient_names() -> None:
     result = anonymization.anonymize_text(
-        "Le Dr Martin, cardiologue, rapporte que le patient Jean Dupont a eu des nausées."
+        "Le Dr Martin, cardiologue, rapporte que le patient Jean Dupont a eu des nausées avec Dermalia.",
+        allow_list=["Dermalia"],
     )
 
     assert "Martin" not in result
     assert "Jean Dupont" not in result
     assert "cardiologue" in result
     assert "nausées" in result
+    assert "Dermalia" in result
 
 
 @pytest.mark.parametrize(

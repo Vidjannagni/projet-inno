@@ -86,7 +86,10 @@ async def process_feedback(
         transcript = text.strip() if text else ""
 
     try:
-        anonymized_text = anonymize_text(transcript)
+        anonymized_text = anonymize_text(
+            transcript,
+            allow_list=[product.name for product in catalog],
+        )
         structured = StructureOutput.model_validate(
             complete_json(
                 build_structure_prompt(
@@ -135,7 +138,18 @@ async def process_feedback(
 def generate_insights(payload: InsightsInput) -> InsightsOutput:
     try:
         anonymized_rows = [
-            row.model_copy(update={"text": anonymize_text(row.text)})
+            row.model_copy(
+                update={
+                    "text": anonymize_text(
+                        row.text,
+                        allow_list=[
+                            product
+                            for product in (row.product or payload.product,)
+                            if product
+                        ],
+                    )
+                }
+            )
             for row in payload.feedbacks
         ]
         prompt = build_insights_prompt(

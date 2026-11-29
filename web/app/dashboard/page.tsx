@@ -10,6 +10,10 @@ import type {
 } from "@/lib/dashboard";
 import { DashboardCharts } from "./dashboard-charts";
 import { FeedbackTable } from "./feedback-table";
+import {
+  InsightsPanel,
+  type InsightsSummary,
+} from "./insights-panel";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -61,7 +65,7 @@ export default async function DashboardPage({
     { data: categoryData, error: categoriesError },
   ] = await Promise.all([
     supabase.from("products").select("id, name").eq("active", true).order("name"),
-    supabase.from("categories").select("slug, label_fr").eq("active", true).order("label_fr"),
+    supabase.from("categories").select("id, slug, label_fr").eq("active", true).order("label_fr"),
   ]);
   if (productsError) throw new Error(fr.errors.connectionError);
   if (categoriesError) throw new Error(fr.errors.connectionError);
@@ -98,7 +102,7 @@ export default async function DashboardPage({
       )
     : allRows;
   const products = (productData ?? []) as DashboardProduct[];
-  const categories = (categoryData ?? []) as DashboardCategory[];
+  const categories = (categoryData ?? []) as (DashboardCategory & { id: string })[];
   const regions = [
     ...new Set(
       allRows
@@ -118,6 +122,32 @@ export default async function DashboardPage({
   const categoryCounts = countCategories(rows, categories);
   const productCounts = countProducts(rows);
   const sentimentTrend = countSentimentByDay(rows);
+  const selectedCategory = categories.find((category) => category.slug === categoryFilter);
+  let latestInsight: { text: string; created_at: string } | null = null;
+  if (!categoryFilter || selectedCategory) {
+    let insightQuery = supabase
+      .from("insight_summaries")
+      .select("text, created_at")
+      .eq("period_start", from)
+      .eq("period_end", to)
+      .order("created_at", { ascending: false })
+      .limit(1);
+    insightQuery = productFilter
+      ? insightQuery.eq("product_id", productFilter)
+      : insightQuery.is("product_id", null);
+    insightQuery = regionFilter
+      ? insightQuery.eq("region", regionFilter)
+      : insightQuery.is("region", null);
+    insightQuery = selectedCategory
+      ? insightQuery.eq("category_id", selectedCategory.id)
+      : insightQuery.is("category_id", null);
+    const { data: insightData, error: insightError } = await insightQuery.maybeSingle();
+    if (insightError) {
+      console.error("Chargement de la synthèse impossible.", insightError);
+      throw new Error(fr.errors.insights);
+    }
+    latestInsight = insightData;
+  }
 
   return (
     <main className="mx-auto min-h-screen max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
@@ -192,6 +222,16 @@ export default async function DashboardPage({
         products={productCounts}
         sentiment={sentimentTrend}
       />
+      <InsightsPanel
+        category={categoryFilter}
+        from={from}
+        initialCreatedAt={latestInsight?.created_at ?? null}
+        initialSummary={latestInsight ? parseInsight(latestInsight.text) : null}
+        key={`${from}:${to}:${productFilter}:${regionFilter}:${categoryFilter}`}
+        product={productFilter}
+        region={regionFilter}
+        to={to}
+      />
       <FeedbackTable
         canCorrect={profile.role === "marketing" || profile.role === "admin"}
         categories={categories}
@@ -201,6 +241,31 @@ export default async function DashboardPage({
       <p className="mt-4 text-xs text-slate-500">{fr.app.feedbackLimit}</p>
     </main>
   );
+}
+
+function parseInsight(value: string): InsightsSummary | null {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!parsed || typeof parsed !== "object") return null;
+    const candidate = parsed as Record<string, unknown>;
+    if (
+      typeof candidate.summary !== "string" ||
+      typeof candidate.sentiment_trend !== "string" ||
+      !isStringArray(candidate.top_objections) ||
+      !isStringArray(candidate.needs) ||
+      !isStringArray(candidate.competitors_cited)
+    ) {
+      return null;
+    }
+    return candidate as InsightsSummary;
+  } catch (error) {
+    console.error("Synthèse enregistrée dans un format inattendu.", error);
+    return null;
+  }
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
 function Kpi({

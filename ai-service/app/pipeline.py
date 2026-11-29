@@ -68,6 +68,7 @@ class ProcessOutput(BaseModel):
 
 class InsightFeedback(BaseModel):
     text: str
+    product: str | None = None
     sentiment: Sentiment | None = None
     competitor_mentioned: str | None = None
     categories: list[Category] = Field(default_factory=list)
@@ -104,7 +105,7 @@ ADVERSE_EVENT_PATTERNS = tuple(
         r"\bintolérances?\b",
         r"\bdémangeaisons?\b",
         r"\bœdèmes?\b|\boedèmes?\b|\bœdème\b|\boedeme\b",
-        r"\bdyspnée\b|\bdifficultés?\s+respiratoires?\b",
+        r"\bdyspnée\b|\bdifficultés?\s+respiratoires?\b|\bgêne\s+respiratoire\b",
         r"\bconvulsions?\b",
         r"\bmalaise\b",
         r"\beffet\s+secondaire\b",

@@ -27,7 +27,7 @@ def _mock_completion(prompt: str, purpose: str) -> dict[str, Any]:
     lowered = feedback_text.lower()
     category_keywords = {
         "prix": ("prix", "tarif", "coût", "cher", "coûteux"),
-        "efficacite": ("efficacité", "efficace", "amélioration", "résultats"),
+        "efficacite": ("efficacité", "efficace", "amélioration", "résultats", "symptômes"),
         "tolerance_securite": (
             "allerg",
             "nausée",
@@ -39,10 +39,20 @@ def _mock_completion(prompt: str, purpose: str) -> dict[str, Any]:
             "démangeaison",
             "vomissement",
             "gêne respiratoire",
+            "œdème",
+            "oedème",
         ),
-        "concurrence": ("concurrent", "comparaison", "alternative", "concurrence"),
+        "concurrence": ("concurrent", "comparaison", "alternative", "concurrence", "compare"),
         "demande_information": ("demande", "souhaite", "voudrait", "question", "brochure"),
-        "disponibilite_logistique": ("stock", "disponible", "rupture", "pharmacie"),
+        "disponibilite_logistique": (
+            "stock",
+            "disponible",
+            "rupture",
+            "pharmacie",
+            "livraison",
+            "commande",
+            "grossiste",
+        ),
     }
     categories = [
         category
@@ -62,11 +72,38 @@ def _mock_completion(prompt: str, purpose: str) -> dict[str, Any]:
             "démangeaison",
             "vomissement",
             "gêne respiratoire",
+            "œdème",
+            "oedème",
         )
     )
-    sentiment = "négatif" if adverse or any(
-        word in lowered for word in ("frein", "insuffisant", "rupture", "cher")
-    ) else "positif"
+    negative = any(
+        word in lowered
+        for word in ("frein", "insuffisant", "rupture", "cher", "élevé", "supérieur", "retard")
+    )
+    mixed = any(
+        word in lowered
+        for word in (
+            "mais",
+            "toutefois",
+            "cependant",
+            "demande",
+            "souhaite",
+            "voudrait",
+            "compare",
+            "comparaison",
+            "concurrent",
+            "alternative",
+            "cite",
+            "hésite",
+        )
+    )
+    sentiment = (
+        "négatif"
+        if adverse or (negative and not mixed)
+        else "mitigé"
+        if mixed
+        else "positif"
+    )
     product = next(
         (
             name
@@ -75,11 +112,19 @@ def _mock_completion(prompt: str, purpose: str) -> dict[str, Any]:
         ),
         None,
     )
+    competitor = next(
+        (
+            name
+            for name in ("GastroPlus", "AirZen", "Cutisan", "Cardionex", "Tensionor", "Digestol")
+            if name.lower() in lowered
+        ),
+        None,
+    )
     return {
         "product": product,
         "doctor_specialty": None,
         "objection_or_need": None,
-        "competitor_mentioned": None,
+        "competitor_mentioned": competitor,
         "sentiment": sentiment,
         "categories": categories,
         "adverse_event": adverse,

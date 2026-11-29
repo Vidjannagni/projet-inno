@@ -16,11 +16,11 @@ def test_process_anonymizes_before_llm_and_flags_adverse_event(
 ) -> None:
     observed_prompts: list[str] = []
     monkeypatch.setenv("LLM_PROVIDER", "mock")
-    monkeypatch.setattr(
-        main,
-        "anonymize_text",
-        lambda text: text.replace("alice@example.fr", "[EMAIL]"),
-    )
+    def fake_anonymize(text: str, allow_list: list[str] | None = None) -> str:
+        assert allow_list == ["Cardioval"]
+        return text.replace("alice@example.fr", "[EMAIL]")
+
+    monkeypatch.setattr(main, "anonymize_text", fake_anonymize)
     original_complete_json = main.complete_json
 
     def inspect_prompt(prompt: str, schema: dict, **kwargs):
@@ -67,7 +67,11 @@ def test_process_rejects_missing_or_ambiguous_input() -> None:
 def test_audio_is_deleted_after_transcription(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("LLM_PROVIDER", "mock")
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
-    monkeypatch.setattr(main, "anonymize_text", lambda text: text)
+    monkeypatch.setattr(
+        main,
+        "anonymize_text",
+        lambda text, allow_list=None: text,
+    )
     transcribed_paths: list[str] = []
 
     def fake_transcription(path: str) -> tuple[str, float]:
@@ -97,11 +101,12 @@ def test_audio_is_deleted_after_transcription(monkeypatch, tmp_path) -> None:
 
 def test_insights_anonymizes_rows_before_calling_provider(monkeypatch) -> None:
     observed_prompts: list[str] = []
-    monkeypatch.setattr(
-        main,
-        "anonymize_text",
-        lambda text: text.replace("patient@example.fr", "[EMAIL]"),
-    )
+
+    def fake_anonymize(text: str, allow_list: list[str] | None = None) -> str:
+        assert allow_list == ["Respira"]
+        return text.replace("patient@example.fr", "[EMAIL]")
+
+    monkeypatch.setattr(main, "anonymize_text", fake_anonymize)
 
     def fake_complete_json(prompt: str, schema: dict, *, purpose: str):
         observed_prompts.append(prompt)
@@ -121,7 +126,11 @@ def test_insights_anonymizes_rows_before_calling_provider(monkeypatch) -> None:
             "period_start": "2026-01-01",
             "period_end": "2026-01-31",
             "feedbacks": [
-                {"text": "Le patient@example.fr trouve le prix élevé.", "sentiment": "négatif"}
+                {
+                    "text": "Le patient@example.fr trouve le prix élevé.",
+                    "product": "Respira",
+                    "sentiment": "négatif",
+                }
             ],
         },
     )

@@ -38,16 +38,29 @@ def _presidio_components():
     return analyzer, AnonymizerEngine(), OperatorConfig
 
 
-def anonymize_text(text: str) -> str:
+def anonymize_text(text: str, allow_list: list[str] | None = None) -> str:
     """Redact deterministic French PII first, then person entities detected by Presidio."""
+    known_terms = allow_list or []
     redacted = EMAIL_PATTERN.sub("[EMAIL]", text)
     redacted = PHONE_PATTERN.sub("[TÉLÉPHONE]", redacted)
     redacted = ADDRESS_PATTERN.sub("[ADRESSE]", redacted)
-    redacted = TITLED_PERSON_PATTERN.sub("[PERSONNE]", redacted)
+
+    def redact_titled_person(match: re.Match[str]) -> str:
+        for term in known_terms:
+            if re.search(rf"(?<!\w){re.escape(term)}(?!\w)", match.group(), re.IGNORECASE):
+                return term
+        return "[PERSONNE]"
+
+    redacted = TITLED_PERSON_PATTERN.sub(redact_titled_person, redacted)
 
     try:
         analyzer, anonymizer, operator_config = _presidio_components()
-        findings = analyzer.analyze(text=redacted, language="fr", entities=["PERSON"])
+        findings = analyzer.analyze(
+            text=redacted,
+            language="fr",
+            entities=["PERSON"],
+            allow_list=known_terms,
+        )
         if findings:
             result = anonymizer.anonymize(
                 text=redacted,
