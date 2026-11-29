@@ -224,6 +224,10 @@ supabase/.branches/
 supabase/.temp/
 *.tar
 
+# The Python template ignores any directory named lib; retain the web helpers.
+!web/lib/
+!web/lib/**
+
 # Marimo
 marimo/_static/
 marimo/_lsp/

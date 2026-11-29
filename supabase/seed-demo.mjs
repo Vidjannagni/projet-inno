@@ -42,36 +42,31 @@ async function upsert(table, rows, conflict) {
 
 const users = [
   {
-    id: "10000000-0000-4000-8000-000000000001",
     email: "msr.demo@example.test",
     full_name: "Camille Martin",
     role: "msr",
     region: "Île-de-France",
-    manager_id: "10000000-0000-4000-8000-000000000002",
+    manager_email: "manager.demo@example.test",
   },
   {
-    id: "10000000-0000-4000-8000-000000000002",
     email: "manager.demo@example.test",
     full_name: "Alex Bernard",
     role: "manager",
     region: "Île-de-France",
   },
   {
-    id: "10000000-0000-4000-8000-000000000003",
     email: "marketing.demo@example.test",
     full_name: "Louise Petit",
     role: "marketing",
     region: "National",
   },
   {
-    id: "10000000-0000-4000-8000-000000000004",
     email: "pharmacovigilance.demo@example.test",
     full_name: "Nora Robert",
     role: "pharmacovigilance",
     region: "National",
   },
   {
-    id: "10000000-0000-4000-8000-000000000005",
     email: "admin.demo@example.test",
     full_name: "Équipe administration",
     role: "admin",
@@ -130,30 +125,35 @@ const entries = [
 ];
 
 const roleUsers = await request("/auth/v1/admin/users?page=1&per_page=100");
+const usersWithIds = [];
 for (const user of users) {
   const existing = roleUsers.users.find((candidate) => candidate.email === user.email);
+  let id = existing?.id;
   if (!existing) {
-    await request("/auth/v1/admin/users", {
+    const created = await request("/auth/v1/admin/users", {
       method: "POST",
       body: JSON.stringify({
-        id: user.id,
         email: user.email,
         password: demoPassword,
         email_confirm: true,
         user_metadata: { full_name: user.full_name },
       }),
     });
+    id = created.id;
   }
+  if (!id) throw new Error(`L’identifiant Auth manque pour ${user.email}.`);
+  usersWithIds.push({ ...user, id });
 }
 
+const userIdsByEmail = new Map(usersWithIds.map((user) => [user.email, user.id]));
 await upsert(
   "profiles",
-  users.map(({ id, full_name, role, region, manager_id = null }) => ({
+  usersWithIds.map(({ id, full_name, role, region, manager_email = null }) => ({
     id,
     full_name,
     role,
     region,
-    manager_id,
+    manager_id: manager_email ? userIdsByEmail.get(manager_email) : null,
   })),
   "id",
 );
@@ -187,7 +187,7 @@ const feedbacks = entries.map(
     adverse_event_excerpt,
   ], index) => ({
     id: `40000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
-    msr_id: users[0].id,
+    msr_id: usersWithIds[0].id,
     created_at: new Date(Date.now() - index * 86_400_000).toISOString(),
     source: "text",
     raw_text_anonymized,
@@ -226,5 +226,5 @@ await upsert(
   "feedback_id",
 );
 
-console.log(`Seed terminé : ${users.length} comptes, ${products.length} produits, ${feedbacks.length} retours.`);
+console.log(`Seed terminé : ${usersWithIds.length} comptes, ${products.length} produits, ${feedbacks.length} retours.`);
 console.log("Comptes : msr.demo@example.test, manager.demo@example.test, marketing.demo@example.test, pharmacovigilance.demo@example.test, admin.demo@example.test");
