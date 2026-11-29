@@ -15,13 +15,14 @@ export async function completeJson<T>(
   let currentPrompt = `${prompt}\n\nJSON Schema obligatoire:\n${JSON.stringify(
     z.toJSONSchema(schema),
   )}\nRéponds uniquement par un objet JSON valide, sans balise Markdown.`;
+  const isInsightsRequest = prompt.includes("<tache>synthese</tache>");
   let lastError: unknown;
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const raw =
       provider === "mock"
         ? mockCompletion(currentPrompt)
-        : await requestProvider(provider, currentPrompt);
+        : await requestProvider(provider, currentPrompt, isInsightsRequest);
     try {
       const parsed: unknown = JSON.parse(raw);
       return schema.parse(parsed);
@@ -46,7 +47,11 @@ function getProvider(): Provider {
   throw new Error(`LLM_PROVIDER non pris en charge : ${provider}.`);
 }
 
-async function requestProvider(provider: Exclude<Provider, "mock">, prompt: string) {
+async function requestProvider(
+  provider: Exclude<Provider, "mock">,
+  prompt: string,
+  isInsightsRequest: boolean,
+) {
   const key = process.env.LLM_API_KEY;
   if (!key) throw new Error("LLM_API_KEY doit être défini pour le fournisseur IA sélectionné.");
 
@@ -60,7 +65,9 @@ async function requestProvider(provider: Exclude<Provider, "mock">, prompt: stri
         "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify({
-        model: process.env.LLM_MODEL ?? "claude-3-5-haiku-latest",
+        model:
+          process.env.LLM_MODEL ??
+          (isInsightsRequest ? "claude-sonnet-4-5" : "claude-3-5-haiku-latest"),
         max_tokens: 2048,
         messages: [{ role: "user", content: prompt }],
       }),

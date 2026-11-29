@@ -39,7 +39,10 @@ export default async function AlertsPage({
     .from("alerts")
     .select(`
       id, status, created_at, treated_at,
-      feedback:feedbacks(id, region, product_label_ai, adverse_event_excerpt, doctor_specialty, created_at)
+      feedback:feedbacks(
+        id, region, product_label_ai, segment:therapeutic_segments(name),
+        adverse_event_excerpt, doctor_specialty, created_at
+      )
     `)
     .order("created_at", { ascending: false })
     .limit(1000);

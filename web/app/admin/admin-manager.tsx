@@ -4,7 +4,11 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { fr } from "@/lib/i18n";
 import { createClient } from "@/lib/supabase/browser";
-import type { DashboardCategory, DashboardProduct } from "@/lib/dashboard";
+import type {
+  DashboardCategory,
+  DashboardProduct,
+  DashboardSegment,
+} from "@/lib/dashboard";
 
 export type AdminUser = {
   id: string;
@@ -26,10 +30,12 @@ const roles: { value: AdminUser["role"]; label: string }[] = [
 export function AdminManager({
   categories,
   products,
+  segments,
   users,
 }: {
   categories: (DashboardCategory & { id: string; active: boolean })[];
   products: (DashboardProduct & { active: boolean })[];
+  segments: DashboardSegment[];
   users: AdminUser[];
 }) {
   const router = useRouter();
@@ -39,29 +45,136 @@ export function AdminManager({
     event.preventDefault();
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
-    const name = String(form.get("name") ?? "").trim();
-    if (!name) return;
-
-    const { error } = await createClient().from("products").insert({ name });
-    if (error) {
-      console.error("Ajout du produit impossible.", error);
-      setNotice(fr.errors.admin);
+    const brand = String(form.get("brand") ?? "").trim().toLocaleUpperCase("fr-FR");
+    const segmentId = String(form.get("segmentId") ?? "");
+    if (!brand || !segmentId) {
+      setNotice(fr.app.adminInputHint);
       return;
     }
-    formElement.reset();
-    setNotice(fr.app.productCreated);
-    router.refresh();
+
+    try {
+      const { error } = await createClient().from("products").insert({
+        name: brand,
+        brand,
+        segment_id: segmentId,
+        form_hint: String(form.get("formHint") ?? "").trim(),
+        presentations: parsePresentations(String(form.get("presentations") ?? "")),
+      });
+      if (error) throw error;
+      formElement.reset();
+      setNotice(fr.app.productCreated);
+      router.refresh();
+    } catch (error) {
+      console.error("Ajout du produit impossible.", error);
+      setNotice(fr.errors.admin);
+    }
+  }
+
+  async function updateProduct(
+    event: FormEvent<HTMLFormElement>,
+    productId: string,
+  ) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const brand = String(form.get("brand") ?? "").trim().toLocaleUpperCase("fr-FR");
+    const segmentId = String(form.get("segmentId") ?? "");
+    if (!brand || !segmentId) {
+      setNotice(fr.app.adminInputHint);
+      return;
+    }
+
+    try {
+      const { error } = await createClient()
+        .from("products")
+        .update({
+          name: brand,
+          brand,
+          segment_id: segmentId,
+          form_hint: String(form.get("formHint") ?? "").trim(),
+          presentations: parsePresentations(String(form.get("presentations") ?? "")),
+        })
+        .eq("id", productId);
+      if (error) throw error;
+      setNotice(fr.app.administrationSaved);
+      router.refresh();
+    } catch (error) {
+      console.error("Mise à jour du produit impossible.", error);
+      setNotice(fr.errors.admin);
+    }
+  }
+
+  async function addSegment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const name = String(form.get("name") ?? "").trim();
+    if (!name) {
+      setNotice(fr.app.adminInputHint);
+      return;
+    }
+    try {
+      const { error } = await createClient()
+        .from("therapeutic_segments")
+        .insert({ name, active: true });
+      if (error) throw error;
+      formElement.reset();
+      setNotice(fr.app.segmentCreated);
+      router.refresh();
+    } catch (error) {
+      console.error("Ajout du segment impossible.", error);
+      setNotice(fr.errors.admin);
+    }
+  }
+
+  async function updateSegment(
+    event: FormEvent<HTMLFormElement>,
+    segmentId: string,
+  ) {
+    event.preventDefault();
+    const name = String(new FormData(event.currentTarget).get("name") ?? "").trim();
+    if (!name) {
+      setNotice(fr.app.adminInputHint);
+      return;
+    }
+    try {
+      const { error } = await createClient()
+        .from("therapeutic_segments")
+        .update({ name })
+        .eq("id", segmentId);
+      if (error) throw error;
+      setNotice(fr.app.administrationSaved);
+      router.refresh();
+    } catch (error) {
+      console.error("Mise à jour du segment impossible.", error);
+      setNotice(fr.errors.admin);
+    }
+  }
+
+  async function setSegmentActive(id: string, active: boolean) {
+    try {
+      const { error } = await createClient()
+        .from("therapeutic_segments")
+        .update({ active })
+        .eq("id", id);
+      if (error) throw error;
+      setNotice(fr.app.administrationSaved);
+      router.refresh();
+    } catch (error) {
+      console.error("Mise à jour du segment impossible.", error);
+      setNotice(fr.errors.admin);
+    }
   }
 
   async function setProductActive(id: string, active: boolean) {
-    const { error } = await createClient().from("products").update({ active }).eq("id", id);
-    if (error) {
+    try {
+      const { error } = await createClient().from("products").update({ active }).eq("id", id);
+      if (error) throw error;
+      setNotice(fr.app.administrationSaved);
+      router.refresh();
+    } catch (error) {
       console.error("Mise à jour du produit impossible.", error);
       setNotice(fr.errors.admin);
-      return;
     }
-    setNotice(fr.app.administrationSaved);
-    router.refresh();
   }
 
   async function setCategoryActive(id: string, active: boolean) {
@@ -105,30 +218,96 @@ export function AdminManager({
 
       <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
         <h2 className="text-lg font-semibold text-slate-900">{fr.app.productsTitle}</h2>
-        <form className="mt-4 flex flex-col gap-3 sm:flex-row" onSubmit={addProduct}>
-          <label className="flex-1 text-sm font-medium text-slate-700">
-            {fr.app.productName}
+        <form className="mt-4 grid gap-3 sm:grid-cols-2" onSubmit={addProduct}>
+          <TextInput label={fr.app.productName} name="brand" required />
+          <SegmentSelect segments={segments} />
+          <TextInput label={fr.app.productForm} name="formHint" />
+          <label className="text-sm font-medium text-slate-700">
+            {fr.app.productPresentations}
             <input
               className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3"
-              maxLength={120}
-              name="name"
-              required
+              name="presentations"
+              placeholder={fr.app.productPresentationsHint}
             />
           </label>
-          <button className="min-h-11 self-end rounded-lg bg-teal-800 px-4 font-semibold text-white" type="submit">
+          <button className="min-h-11 rounded-lg bg-teal-800 px-4 font-semibold text-white sm:col-span-2" type="submit">
             {fr.app.productAdd}
           </button>
         </form>
         <ul className="mt-4 divide-y divide-slate-100">
           {products.map((product) => (
-            <li className="flex items-center justify-between gap-4 py-3" key={product.id}>
-              <span className="font-medium text-slate-800">{product.name}</span>
+            <li className="flex items-start justify-between gap-4 py-3" key={product.id}>
+              <details className="min-w-0 flex-1">
+                <summary className="cursor-pointer font-medium text-slate-800">
+                  {product.brand}
+                  {product.segment_name ? ` — ${product.segment_name}` : ""}
+                </summary>
+                <form
+                  className="mt-3 grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-2"
+                  onSubmit={(event) => void updateProduct(event, product.id)}
+                >
+                  <TextInput defaultValue={product.brand} label={fr.app.productName} name="brand" required />
+                  <SegmentSelect segments={segments} selected={product.segment_id ?? ""} />
+                  <TextInput defaultValue={product.form_hint ?? ""} label={fr.app.productForm} name="formHint" />
+                  <label className="text-sm font-medium text-slate-700">
+                    {fr.app.productPresentations}
+                    <input
+                      className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3"
+                      defaultValue={product.presentations.join(" | ")}
+                      name="presentations"
+                    />
+                  </label>
+                  <button className="min-h-10 rounded-lg bg-teal-800 px-3 text-sm font-semibold text-white sm:col-span-2" type="submit">
+                    {fr.app.saveChanges}
+                  </button>
+                </form>
+              </details>
               <button
+                aria-pressed={product.active}
                 className="min-h-10 rounded-lg border border-slate-300 px-3 text-sm text-slate-700"
                 onClick={() => void setProductActive(product.id, !product.active)}
                 type="button"
               >
                 {product.active ? fr.app.productActive : fr.app.productArchived}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
+        <h2 className="text-lg font-semibold text-slate-900">{fr.app.segmentsTitle}</h2>
+        <form className="mt-4 flex flex-col gap-3 sm:flex-row" onSubmit={addSegment}>
+          <TextInput label={fr.app.segmentName} name="name" required />
+          <button className="min-h-11 self-end rounded-lg bg-teal-800 px-4 font-semibold text-white" type="submit">
+            {fr.app.segmentAdd}
+          </button>
+        </form>
+        <ul className="mt-4 divide-y divide-slate-100">
+          {segments.map((segment) => (
+            <li className="flex items-center justify-between gap-4 py-3" key={segment.id}>
+              <form
+                className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row"
+                onSubmit={(event) => void updateSegment(event, segment.id)}
+              >
+                <input
+                  aria-label={fr.app.segmentName}
+                  className="min-h-10 min-w-0 flex-1 rounded-lg border border-slate-300 px-3"
+                  defaultValue={segment.name}
+                  name="name"
+                  required
+                />
+                <button className="min-h-10 rounded-lg border border-slate-300 px-3 text-sm text-slate-700" type="submit">
+                  {fr.app.saveChanges}
+                </button>
+              </form>
+              <button
+                aria-pressed={segment.active}
+                className="min-h-10 rounded-lg border border-slate-300 px-3 text-sm text-slate-700"
+                onClick={() => void setSegmentActive(segment.id, !segment.active)}
+                type="button"
+              >
+                {segment.active ? fr.app.segmentActive : fr.app.productArchived}
               </button>
             </li>
           ))}
@@ -339,6 +518,7 @@ function TextInput({
   label,
   minLength,
   name,
+  required,
   type = "text",
 }: {
   autoComplete?: string;
@@ -346,6 +526,7 @@ function TextInput({
   label: string;
   minLength?: number;
   name: string;
+  required?: boolean;
   type?: "email" | "password" | "text";
 }) {
   return (
@@ -357,9 +538,40 @@ function TextInput({
         defaultValue={defaultValue}
         minLength={minLength}
         name={name}
-        required={name === "email" || name === "fullName" || name === "password"}
+        required={required ?? (name === "email" || name === "fullName" || name === "password")}
         type={type}
       />
     </label>
   );
+}
+
+function SegmentSelect({
+  segments,
+  selected = "",
+}: {
+  segments: DashboardSegment[];
+  selected?: string;
+}) {
+  return (
+    <label className="text-sm font-medium text-slate-700">
+      {fr.app.therapeuticSegment}
+      <select
+        className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3"
+        defaultValue={selected}
+        name="segmentId"
+        required
+      >
+        <option value="">{fr.app.segmentChoose}</option>
+        {segments.map((segment) => (
+          <option key={segment.id} value={segment.id}>
+            {segment.name}{segment.active ? "" : ` (${fr.app.segmentInactive})`}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function parsePresentations(value: string) {
+  return value.split("|").map((item) => item.trim()).filter(Boolean);
 }

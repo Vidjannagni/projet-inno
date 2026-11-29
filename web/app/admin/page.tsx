@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import type {
   DashboardCategory,
   DashboardProduct,
+  DashboardSegment,
 } from "@/lib/dashboard";
 import { AdminManager, type AdminUser } from "./admin-manager";
 
@@ -34,6 +35,7 @@ export default async function AdminPage() {
     { data: profileRows, error: usersError },
     { data: authUsers, error: authUsersError },
     { data: productRows, error: productsError },
+    { data: segmentRows, error: segmentsError },
     { data: categoryRows, error: categoriesError },
   ] = await Promise.all([
     supabase
@@ -41,14 +43,19 @@ export default async function AdminPage() {
       .select("id, full_name, role, region, manager_id")
       .order("full_name"),
     admin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
-    supabase.from("products").select("id, name, active").order("name"),
+    supabase
+      .from("products")
+      .select("id, name, brand, segment_id, form_hint, presentations, active, therapeutic_segments(name)")
+      .order("brand"),
+    supabase.from("therapeutic_segments").select("id, name, active").order("name"),
     supabase.from("categories").select("id, slug, label_fr, active").order("label_fr"),
   ]);
-  if (usersError || authUsersError || productsError || categoriesError) {
+  if (usersError || authUsersError || productsError || segmentsError || categoriesError) {
     console.error("Chargement de l’administration impossible.", {
       usersError,
       authUsersError,
       productsError,
+      segmentsError,
       categoriesError,
     });
     throw new Error(fr.errors.admin);
@@ -61,9 +68,17 @@ export default async function AdminPage() {
     ...row,
     email: emailById.get(row.id) ?? "",
   })) as AdminUser[];
-  const products = (productRows ?? []) as unknown as (DashboardProduct & {
-    active: boolean;
-  })[];
+  const products = (productRows ?? []).map((product) => {
+    const relation = Array.isArray(product.therapeutic_segments)
+      ? product.therapeutic_segments[0]
+      : product.therapeutic_segments;
+    return {
+      ...product,
+      brand: product.brand ?? product.name,
+      segment_name: relation?.name ?? null,
+    };
+  }) as (DashboardProduct & { active: boolean })[];
+  const segments = (segmentRows ?? []) as DashboardSegment[];
   const categories = (categoryRows ?? []) as unknown as (DashboardCategory & {
     id: string;
     active: boolean;
@@ -82,6 +97,7 @@ export default async function AdminPage() {
       <AdminManager
         categories={categories}
         products={products}
+        segments={segments}
         users={users}
       />
     </main>

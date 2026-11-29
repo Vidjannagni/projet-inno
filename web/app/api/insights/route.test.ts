@@ -5,10 +5,11 @@ const mocks = vi.hoisted(() => ({
   profileSingle: vi.fn(),
   feedbackRows: [] as Record<string, unknown>[],
   productSingle: vi.fn(),
+  segmentSingle: vi.fn(),
   categorySingle: vi.fn(),
   summarySingle: vi.fn(),
   insertedSummary: undefined as Record<string, unknown> | undefined,
-  fetch: vi.fn(),
+  completeJson: vi.fn(),
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -22,6 +23,9 @@ vi.mock("@/lib/supabase/server", () => ({
       }
       if (table === "products") {
         return { select: () => ({ eq: () => ({ single: mocks.productSingle }) }) };
+      }
+      if (table === "therapeutic_segments") {
+        return { select: () => ({ eq: () => ({ single: mocks.segmentSingle }) }) };
       }
       if (table === "categories") {
         return { select: () => ({ eq: () => ({ single: mocks.categorySingle }) }) };
@@ -53,20 +57,23 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
+vi.mock("@/lib/ai/llm", () => ({
+  completeJson: mocks.completeJson,
+}));
+
 import { POST } from "./route";
 
 describe("POST /api/insights", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubGlobal("fetch", mocks.fetch);
-    vi.stubEnv("AI_SERVICE_URL", "http://ai-service:8000");
     mocks.insertedSummary = undefined;
     mocks.feedbackRows = [
       {
         raw_text_anonymized: "Le prix est jugé élevé.",
-        product: { name: "Cardioval" },
+        product: { brand: "Cardioval" },
         sentiment: "négatif",
         competitor_mentioned: null,
+        objection_or_need: "Prix élevé",
         feedback_categories: [{ categories: { slug: "prix" } }],
       },
     ];
@@ -79,43 +86,41 @@ describe("POST /api/insights", () => {
       data: { id: "60000000-0000-4000-8000-000000000001", created_at: "2026-01-31T12:00:00Z" },
       error: null,
     });
-    mocks.fetch.mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          summary: "Le prix est le principal frein cité.",
-          top_objections: ["Prix"],
-          needs: [],
-          competitors_cited: [],
-          sentiment_trend: "Tendance négative.",
-        }),
-        { status: 200 },
-      ),
-    );
+    mocks.segmentSingle.mockResolvedValue({
+      data: { id: "50000000-0000-4000-8000-000000000001", name: "Cardiologie" },
+      error: null,
+    });
+    mocks.completeJson.mockResolvedValue({
+      summary: "Le prix est le principal frein cité.",
+      top_objections: ["Prix"],
+      needs: [],
+      competitors_cited: [],
+      sentiment_trend: "Tendance négative.",
+    });
   });
 
-  it("synthesizes anonymized team feedback and persists the scoped result", async () => {
+  it("synthesizes anonymized feedback for a segment and persists the scope", async () => {
     const response = await POST(
       new Request("http://localhost/api/insights", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ from: "2026-01-01", to: "2026-01-31" }),
+        body: JSON.stringify({
+          from: "2026-01-01",
+          to: "2026-01-31",
+          segment: "50000000-0000-4000-8000-000000000001",
+        }),
       }),
     );
 
     expect(response.status).toBe(200);
-    expect(mocks.fetch).toHaveBeenCalledOnce();
-    const [, options] = mocks.fetch.mock.calls[0] as [
-      string,
-      { body: string },
-    ];
-    const aiPayload = JSON.parse(options.body) as {
-      feedbacks: { text: string; product: string | null }[];
-    };
-    expect(aiPayload.feedbacks[0].text).toBe("Le prix est jugé élevé.");
-    expect(aiPayload.feedbacks[0].product).toBe("Cardioval");
+    expect(mocks.completeJson).toHaveBeenCalledOnce();
+    const [prompt] = mocks.completeJson.mock.calls[0] as [string];
+    expect(prompt).toContain("Segment : Cardiologie");
+    expect(prompt).toContain("Le prix est jugé élevé.");
     expect(mocks.insertedSummary).toMatchObject({
       period_start: "2026-01-01",
       period_end: "2026-01-31",
+      segment_id: "50000000-0000-4000-8000-000000000001",
       created_by: "10000000-0000-4000-8000-000000000003",
     });
     expect(mocks.insertedSummary?.text).toContain("Le prix est le principal frein cité.");
@@ -132,7 +137,7 @@ describe("POST /api/insights", () => {
     );
 
     expect(response.status).toBe(403);
-    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.completeJson).not.toHaveBeenCalled();
     expect(mocks.insertedSummary).toBeUndefined();
   });
 
@@ -146,6 +151,6 @@ describe("POST /api/insights", () => {
     );
 
     expect(response.status).toBe(400);
-    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.completeJson).not.toHaveBeenCalled();
   });
 });

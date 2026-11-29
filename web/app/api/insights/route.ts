@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { fr } from "@/lib/i18n";
+import { buildInsightsPrompt, InsightsSchema } from "@/lib/ai/pipeline";
+import { completeJson } from "@/lib/ai/llm";
 import { createClient } from "@/lib/supabase/server";
 
 const CATEGORY_SLUGS = [
@@ -13,6 +15,7 @@ const CATEGORY_SLUGS = [
 ] as const;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_FEEDBACKS = 100;
+export const maxDuration = 60;
 
 type InsightsResult = {
   summary: string;
@@ -24,9 +27,10 @@ type InsightsResult = {
 
 type InsightFeedbackRow = {
   raw_text_anonymized: string;
-  product: { name: string } | null;
+  product: { brand: string } | { brand: string }[] | null;
   sentiment: "positif" | "mitigé" | "négatif" | null;
   competitor_mentioned: string | null;
+  objection_or_need: string | null;
   feedback_categories: {
     categories: { slug: string } | null;
   }[];
@@ -39,6 +43,7 @@ export async function POST(request: Request) {
     product?: unknown;
     region?: unknown;
     category?: unknown;
+    segment?: unknown;
   };
   try {
     const body: unknown = await request.json();
@@ -53,7 +58,8 @@ export async function POST(request: Request) {
   if (
     (payload.product !== undefined && typeof payload.product !== "string") ||
     (payload.region !== undefined && typeof payload.region !== "string") ||
-    (payload.category !== undefined && typeof payload.category !== "string")
+    (payload.category !== undefined && typeof payload.category !== "string") ||
+    (payload.segment !== undefined && typeof payload.segment !== "string")
   ) {
     return NextResponse.json({ error: fr.errors.insightsInput }, { status: 400 });
   }
@@ -62,11 +68,13 @@ export async function POST(request: Request) {
   const productId = typeof payload.product === "string" ? payload.product : "";
   const region = typeof payload.region === "string" ? payload.region.trim() : "";
   const category = typeof payload.category === "string" ? payload.category : "";
+  const segmentId = typeof payload.segment === "string" ? payload.segment : "";
   if (
     !isDate(from) ||
     !isDate(to) ||
     from > to ||
     (productId !== "" && !UUID_PATTERN.test(productId)) ||
+    (segmentId !== "" && !UUID_PATTERN.test(segmentId)) ||
     (region.length > 120) ||
     (category !== "" && !CATEGORY_SLUGS.includes(category as (typeof CATEGORY_SLUGS)[number]))
   ) {
@@ -99,13 +107,26 @@ export async function POST(request: Request) {
   if (productId) {
     const { data: product, error } = await supabase
       .from("products")
-      .select("name")
+      .select("brand")
       .eq("id", productId)
       .single();
     if (error || !product) {
       return NextResponse.json({ error: fr.errors.insightsInput }, { status: 400 });
     }
-    productName = product.name;
+    productName = product.brand;
+  }
+
+  let segmentName: string | null = null;
+  if (segmentId) {
+    const { data: segment, error } = await supabase
+      .from("therapeutic_segments")
+      .select("name")
+      .eq("id", segmentId)
+      .single();
+    if (error || !segment) {
+      return NextResponse.json({ error: fr.errors.insightsInput }, { status: 400 });
+    }
+    segmentName = segment.name;
   }
 
   let categoryId: string | null = null;
@@ -128,13 +149,14 @@ export async function POST(request: Request) {
     : "feedback_categories(categories(slug))";
   let feedbackQuery = supabase
     .from("feedbacks")
-    .select(`raw_text_anonymized,product:products(name),sentiment,competitor_mentioned,${categorySelect}`)
+    .select(`raw_text_anonymized,product:products(brand),sentiment,competitor_mentioned,objection_or_need,${categorySelect}`)
     .eq("processing_status", "completed")
     .gte("created_at", `${from}T00:00:00.000Z`)
     .lt("created_at", endExclusive.toISOString())
     .order("created_at", { ascending: false })
     .limit(MAX_FEEDBACKS + 1);
   if (productId) feedbackQuery = feedbackQuery.eq("product_id", productId);
+  if (segmentId) feedbackQuery = feedbackQuery.eq("segment_id", segmentId);
   if (region) feedbackQuery = feedbackQuery.eq("region", region);
   if (category) {
     feedbackQuery = feedbackQuery.eq("feedback_categories.categories.slug", category);
@@ -151,38 +173,33 @@ export async function POST(request: Request) {
   }
   const truncated = feedbacks.length > MAX_FEEDBACKS;
   const selectedFeedbacks = feedbacks.slice(0, MAX_FEEDBACKS);
-  const serviceUrl = process.env.AI_SERVICE_URL;
-  if (!serviceUrl) {
-    console.error("AI_SERVICE_URL doit être défini.");
-    return NextResponse.json({ error: fr.errors.insights }, { status: 500 });
-  }
-
   let result: InsightsResult;
   try {
-    const aiResponse = await fetch(`${serviceUrl.replace(/\/$/, "")}/insights`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        period_start: from,
-        period_end: to,
+    result = await completeJson(
+      buildInsightsPrompt({
+        periodStart: from,
+        periodEnd: to,
+        segment: segmentName,
         product: productName,
         region: region || null,
-        feedbacks: selectedFeedbacks.map((feedback) => ({
-          text: feedback.raw_text_anonymized,
-          product: feedback.product?.name ?? null,
-          sentiment: feedback.sentiment,
-          competitor_mentioned: feedback.competitor_mentioned,
-          categories: feedback.feedback_categories
-            .map((edge) => edge.categories?.slug)
-            .filter((slug): slug is string => slug !== undefined),
-        })),
+        feedbacks: selectedFeedbacks.map((feedback) => {
+          const relation = Array.isArray(feedback.product)
+            ? feedback.product[0]
+            : feedback.product;
+          return {
+            text: feedback.raw_text_anonymized,
+            sentiment: feedback.sentiment,
+            competitor_mentioned: feedback.competitor_mentioned,
+            objection_or_need: feedback.objection_or_need,
+            categories: feedback.feedback_categories
+              .map((edge) => edge.categories?.slug)
+              .filter((slug): slug is string => slug !== undefined),
+            product: relation?.brand ?? null,
+          };
+        }),
       }),
-      signal: AbortSignal.timeout(90_000),
-    });
-    if (!aiResponse.ok) {
-      throw new Error(`Le service IA a répondu avec le statut ${aiResponse.status}.`);
-    }
-    result = parseInsights(await aiResponse.json());
+      InsightsSchema,
+    );
   } catch (error) {
     console.error("Génération de la synthèse impossible.", error);
     return NextResponse.json({ error: fr.errors.insights }, { status: 502 });
@@ -194,6 +211,7 @@ export async function POST(request: Request) {
       period_start: from,
       period_end: to,
       product_id: productId || null,
+      segment_id: segmentId || null,
       category_id: categoryId,
       region: region || null,
       text: JSON.stringify(result),
@@ -218,23 +236,4 @@ function isDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00.000Z`);
   return !Number.isNaN(date.valueOf()) && date.toISOString().startsWith(value);
-}
-
-function parseInsights(value: unknown): InsightsResult {
-  if (!value || typeof value !== "object") throw new Error("Synthèse IA invalide.");
-  const candidate = value as Record<string, unknown>;
-  if (
-    typeof candidate.summary !== "string" ||
-    typeof candidate.sentiment_trend !== "string" ||
-    !isStringArray(candidate.top_objections) ||
-    !isStringArray(candidate.needs) ||
-    !isStringArray(candidate.competitors_cited)
-  ) {
-    throw new Error("Synthèse IA invalide.");
-  }
-  return candidate as InsightsResult;
-}
-
-function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((item) => typeof item === "string");
 }

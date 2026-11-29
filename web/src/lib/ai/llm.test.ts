@@ -50,4 +50,24 @@ describe("completeJson", () => {
       "JSON invalide après une nouvelle tentative",
     );
   });
+
+  it("uses Anthropic Sonnet for insights and Haiku for structuring by default", async () => {
+    vi.stubEnv("LLM_PROVIDER", "anthropic");
+    vi.stubEnv("LLM_API_KEY", "test-key");
+    vi.stubEnv("LLM_BASE_URL", "https://llm.example.test/v1");
+    const fetchMock = vi.fn().mockImplementation(async () =>
+      Response.json({ content: [{ type: "text", text: '{"value":1}' }] }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const schema = z.object({ value: z.number() });
+
+    await completeJson("Retour terrain", schema);
+    await completeJson("<tache>synthese</tache>retours", schema);
+
+    const models = fetchMock.mock.calls.map(([, options]) => {
+      const request = options as { body: string };
+      return (JSON.parse(request.body) as { model: string }).model;
+    });
+    expect(models).toEqual(["claude-3-5-haiku-latest", "claude-sonnet-4-5"]);
+  });
 });

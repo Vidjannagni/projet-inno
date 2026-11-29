@@ -6,6 +6,7 @@ import type {
   DashboardCategory,
   DashboardFeedback,
   DashboardProduct,
+  DashboardSegment,
   FeedbackRow,
 } from "@/lib/dashboard";
 import { DashboardCharts } from "./dashboard-charts";
@@ -18,11 +19,15 @@ import {
 type SearchParams = Record<string, string | string[] | undefined>;
 
 const FEEDBACK_SELECT = `
-  id, created_at, region, product_id, product_label_ai, doctor_specialty,
+  id, created_at, region, product_id, segment_id, product_label_ai, doctor_specialty,
   objection_or_need, competitor_mentioned, sentiment, needs_review, confidence,
-  adverse_event, adverse_event_excerpt,
+  adverse_event, adverse_event_excerpt, review_reasons,
   feedback_categories(categories(slug, label_fr))
 `;
+
+type ProductQueryRow = Omit<DashboardProduct, "segment_name"> & {
+  therapeutic_segments: { name: string } | { name: string }[] | null;
+};
 
 export const dynamic = "force-dynamic";
 
@@ -57,17 +62,25 @@ export default async function DashboardPage({
   const from = validDate(first(params.from)) ? first(params.from)! : defaultFromDate;
   const to = validDate(first(params.to)) ? first(params.to)! : today;
   const productFilter = first(params.product) ?? "";
+  const segmentFilter = validUuid(first(params.segment)) ? first(params.segment)! : "";
   const regionFilter = first(params.region) ?? "";
   const categoryFilter = first(params.category) ?? "";
 
   const [
     { data: productData, error: productsError },
+    { data: segmentData, error: segmentsError },
     { data: categoryData, error: categoriesError },
   ] = await Promise.all([
-    supabase.from("products").select("id, name").eq("active", true).order("name"),
+    supabase
+      .from("products")
+      .select("id, name, brand, segment_id, form_hint, presentations, therapeutic_segments(name)")
+      .eq("active", true)
+      .order("brand"),
+    supabase.from("therapeutic_segments").select("id, name, active").order("name"),
     supabase.from("categories").select("id, slug, label_fr").eq("active", true).order("label_fr"),
   ]);
   if (productsError) throw new Error(fr.errors.connectionError);
+  if (segmentsError) throw new Error(fr.errors.connectionError);
   if (categoriesError) throw new Error(fr.errors.connectionError);
 
   const endExclusive = new Date(`${to}T00:00:00.000Z`);
@@ -81,6 +94,7 @@ export default async function DashboardPage({
     .order("created_at", { ascending: false })
     .limit(1000);
   if (productFilter) feedbackQuery = feedbackQuery.eq("product_id", productFilter);
+  if (segmentFilter) feedbackQuery = feedbackQuery.eq("segment_id", segmentFilter);
   if (regionFilter) feedbackQuery = feedbackQuery.eq("region", regionFilter);
   const { data: feedbackData, error: feedbackError } = await feedbackQuery;
   if (feedbackError) {
@@ -88,9 +102,14 @@ export default async function DashboardPage({
     throw new Error(fr.errors.connectionError);
   }
 
+  const segments = (segmentData ?? []) as DashboardSegment[];
+  const segmentNameById = new Map(segments.map((segment) => [segment.id, segment.name]));
   const allRows = ((feedbackData ?? []) as unknown as DashboardFeedback[]).map(
     ({ feedback_categories, ...feedback }): FeedbackRow => ({
       ...feedback,
+      segment_name: feedback.segment_id
+        ? segmentNameById.get(feedback.segment_id) ?? null
+        : null,
       categories: feedback_categories
         .map((edge) => edge.categories)
         .filter((category): category is DashboardCategory => category !== null),
@@ -101,7 +120,15 @@ export default async function DashboardPage({
         feedback.categories.some((category) => category.slug === categoryFilter),
       )
     : allRows;
-  const products = (productData ?? []) as DashboardProduct[];
+  const products = ((productData ?? []) as ProductQueryRow[]).map((product) => {
+    const relation = Array.isArray(product.therapeutic_segments)
+      ? product.therapeutic_segments[0]
+      : product.therapeutic_segments;
+    return {
+      ...product,
+      segment_name: relation?.name ?? null,
+    };
+  });
   const categories = (categoryData ?? []) as (DashboardCategory & { id: string })[];
   const regions = [
     ...new Set(
@@ -121,6 +148,7 @@ export default async function DashboardPage({
 
   const categoryCounts = countCategories(rows, categories);
   const productCounts = countProducts(rows);
+  const segmentCounts = countSegments(rows, segments);
   const sentimentTrend = countSentimentByDay(rows);
   const selectedCategory = categories.find((category) => category.slug === categoryFilter);
   let latestInsight: { text: string; created_at: string } | null = null;
@@ -138,6 +166,9 @@ export default async function DashboardPage({
     insightQuery = regionFilter
       ? insightQuery.eq("region", regionFilter)
       : insightQuery.is("region", null);
+    insightQuery = segmentFilter
+      ? insightQuery.eq("segment_id", segmentFilter)
+      : insightQuery.is("segment_id", null);
     insightQuery = selectedCategory
       ? insightQuery.eq("category_id", selectedCategory.id)
       : insightQuery.is("category_id", null);
@@ -167,16 +198,29 @@ export default async function DashboardPage({
 
       <form
         action="/dashboard"
-        className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-6"
+        className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-7"
       >
         <label className="text-sm font-medium text-slate-700">
           {fr.app.filterProduct}
           <select className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3" name="product" defaultValue={productFilter}>
             <option value="">{fr.app.filterAll}</option>
-            {products.map((product) => (
-              <option key={product.id} value={product.id}>{product.name}</option>
-            ))}
+              {products.map((product) => (
+                <option key={product.id} value={product.id}>
+                  {product.brand}{product.segment_name ? ` — ${product.segment_name}` : ""}
+                </option>
+              ))}
           </select>
+        </label>
+        <label className="text-sm font-medium text-slate-700">
+            {fr.app.filterSegment}
+            <select className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3" name="segment" defaultValue={segmentFilter}>
+              <option value="">{fr.app.filterAll}</option>
+              {segments.map((segment) => (
+                <option key={segment.id} value={segment.id}>
+                  {segment.name}{segment.active ? "" : ` (${fr.app.segmentInactive})`}
+                </option>
+              ))}
+            </select>
         </label>
         <label className="text-sm font-medium text-slate-700">
           {fr.app.filterRegion}
@@ -220,6 +264,7 @@ export default async function DashboardPage({
       <DashboardCharts
         categories={categoryCounts}
         products={productCounts}
+        segments={segmentCounts}
         sentiment={sentimentTrend}
       />
       <InsightsPanel
@@ -227,9 +272,10 @@ export default async function DashboardPage({
         from={from}
         initialCreatedAt={latestInsight?.created_at ?? null}
         initialSummary={latestInsight ? parseInsight(latestInsight.text) : null}
-        key={`${from}:${to}:${productFilter}:${regionFilter}:${categoryFilter}`}
+        key={`${from}:${to}:${productFilter}:${segmentFilter}:${regionFilter}:${categoryFilter}`}
         product={productFilter}
         region={regionFilter}
+        segment={segmentFilter}
         to={to}
       />
       <FeedbackTable
@@ -308,6 +354,19 @@ function countProducts(rows: FeedbackRow[]) {
   return [...counts].map(([name, count]) => ({ name, count }));
 }
 
+function countSegments(rows: FeedbackRow[], segments: DashboardSegment[]) {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    if (row.segment_id) {
+      counts.set(row.segment_id, (counts.get(row.segment_id) ?? 0) + 1);
+    }
+  }
+  return segments.map((segment) => ({
+    name: segment.name,
+    count: counts.get(segment.id) ?? 0,
+  }));
+}
+
 function countSentimentByDay(rows: FeedbackRow[]) {
   const counts = new Map<string, { positif: number; mitigé: number; négatif: number }>();
   for (const row of rows) {
@@ -329,4 +388,13 @@ function validDate(value: string | undefined) {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = new Date(`${value}T00:00:00.000Z`);
   return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().startsWith(value);
+}
+
+function validUuid(value: string | undefined): value is string {
+  return Boolean(
+    value &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        value,
+      ),
+  );
 }

@@ -203,6 +203,7 @@ export function buildInsightsPrompt(input: {
   region: string | null;
   feedbacks: {
     text: string;
+    product?: string | null;
     sentiment: string | null;
     competitor_mentioned: string | null;
     objection_or_need: string | null;

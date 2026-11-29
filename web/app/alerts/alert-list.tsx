@@ -13,6 +13,7 @@ export type PharmacovigilanceAlert = {
     id: string;
     region: string | null;
     product_label_ai: string | null;
+    segment: { name: string } | { name: string }[] | null;
     adverse_event_excerpt: string | null;
     doctor_specialty: string | null;
     created_at: string;
@@ -53,6 +54,9 @@ function AlertCard({
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  const segment = Array.isArray(alert.feedback?.segment)
+    ? alert.feedback.segment[0]?.name
+    : alert.feedback?.segment?.name;
 
   async function markAsTreated() {
     setSaving(true);
@@ -91,6 +95,7 @@ function AlertCard({
       </div>
       <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
         <AlertDetail label={fr.app.alertProduct} value={alert.feedback?.product_label_ai} />
+        <AlertDetail label={fr.app.alertSegment} value={segment} />
         <AlertDetail label={fr.app.specialtyColumn} value={alert.feedback?.doctor_specialty} />
         <AlertDetail label={fr.app.alertRegion} value={alert.feedback?.region} />
         <div>

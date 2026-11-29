@@ -47,11 +47,12 @@ export function FeedbackTable({
         <p className="p-5 text-sm text-slate-500">{fr.app.noFeedback}</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[950px] border-collapse text-left text-sm">
+          <table className="w-full min-w-[1080px] border-collapse text-left text-sm">
             <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-4 py-3">{fr.app.dateColumn}</th>
                 <th className="px-4 py-3">{fr.app.productColumn}</th>
+                <th className="px-4 py-3">{fr.app.segmentColumn}</th>
                 <th className="px-4 py-3">{fr.app.needColumn}</th>
                 <th className="px-4 py-3">{fr.app.specialtyColumn}</th>
                 <th className="px-4 py-3">{fr.app.competitorColumn}</th>
@@ -105,8 +106,7 @@ function FeedbackTableRow({
 
   async function saveCorrections(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    await save({
-      product_id: values.productId || null,
+    const corrections: Record<string, unknown> = {
       doctor_specialty: values.doctorSpecialty || null,
       objection_or_need: values.objectionOrNeed || null,
       competitor_mentioned: values.competitorMentioned || null,
@@ -114,7 +114,11 @@ function FeedbackTableRow({
       categories: values.categories,
       adverse_event_excerpt: values.adverseEventExcerpt || null,
       ...(feedback.needs_review ? { needs_review: false } : {}),
-    });
+    };
+    if (values.productId !== (feedback.product_id ?? "")) {
+      corrections.product_id = values.productId || null;
+    }
+    await save(corrections);
   }
 
   async function clearReviewFlag() {
@@ -157,6 +161,9 @@ function FeedbackTableRow({
       <td className="px-4 py-3 font-medium text-slate-800">
         {feedback.product_label_ai ?? fr.app.notMatched}
       </td>
+      <td className="px-4 py-3 text-slate-600">
+        {feedback.segment_name ?? fr.app.unknownValue}
+      </td>
       <td className="max-w-64 px-4 py-3 text-slate-700">
         {feedback.objection_or_need ?? fr.app.unknownValue}
       </td>
@@ -180,9 +187,18 @@ function FeedbackTableRow({
       </td>
       <td className="px-4 py-3">
         {feedback.needs_review ? (
-          <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900">
-            {fr.app.reviewBadge}
-          </span>
+          <div className="space-y-1">
+            <span className="inline-block rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900">
+              {fr.app.reviewBadge}
+            </span>
+            {feedback.review_reasons.length > 0 && (
+              <ul className="list-inside list-disc text-xs text-amber-900">
+                {feedback.review_reasons.map((reason) => (
+                  <li key={reason}>{reviewReasonLabel(reason)}</li>
+                ))}
+              </ul>
+            )}
+          </div>
         ) : (
           <span className="text-xs text-slate-500">{fr.app.reviewCleared}</span>
         )}
@@ -201,8 +217,17 @@ function FeedbackTableRow({
                 value={values.productId}
               >
                 <option value="">{fr.app.notMatched}</option>
+                {values.productId && !products.some((product) => product.id === values.productId) && (
+                  <option value={values.productId} disabled>
+                    {feedback.product_label_ai ?? fr.app.notMatched}
+                    {feedback.segment_name ? ` — ${feedback.segment_name}` : ""}
+                    {` (${fr.app.productArchived})`}
+                  </option>
+                )}
                 {products.map((product) => (
-                  <option key={product.id} value={product.id}>{product.name}</option>
+                  <option key={product.id} value={product.id}>
+                    {product.brand}{product.segment_name ? ` — ${product.segment_name}` : ""}
+                  </option>
                 ))}
               </select>
             </label>
@@ -295,6 +320,16 @@ function FeedbackTableRow({
       </td>
     </tr>
   );
+}
+
+function reviewReasonLabel(reason: string) {
+  const labels: Record<string, string> = {
+    low_confidence: fr.app.reviewReasonLowConfidence,
+    product_unmatched: fr.app.reviewReasonProductUnmatched,
+    product_ambiguous: fr.app.reviewReasonProductAmbiguous,
+    no_category: fr.app.reviewReasonNoCategory,
+  };
+  return labels[reason] ?? fr.app.reviewBadge;
 }
 
 function TextCorrection({

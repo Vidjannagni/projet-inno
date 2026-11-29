@@ -25,10 +25,12 @@ type SentimentRow = {
 export function DashboardCharts({
   categories,
   products,
+  segments,
   sentiment,
 }: {
   categories: CountRow[];
   products: CountRow[];
+  segments: CountRow[];
   sentiment: SentimentRow[];
 }) {
   return (
@@ -49,6 +51,27 @@ export function DashboardCharts({
               <YAxis allowDecimals={false} tick={{ fill: "#64748b", fontSize: 12 }} />
               <Tooltip />
               <Bar dataKey="count" fill="#0f766e" name={fr.app.kpiFeedbacks} radius={[5, 5, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        ) : (
+          <ChartEmpty />
+        )}
+      </ChartCard>
+
+      <ChartCard title={fr.app.segmentsChart}>
+        {segments.some((segment) => segment.count > 0) ? (
+          <ResponsiveContainer height="100%" width="100%">
+            <BarChart data={segments} layout="vertical" margin={{ left: 20, right: 24 }}>
+              <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" horizontal={false} />
+              <XAxis allowDecimals={false} type="number" tick={{ fill: "#64748b", fontSize: 12 }} />
+              <YAxis
+                dataKey="name"
+                type="category"
+                width={160}
+                tick={{ fill: "#64748b", fontSize: 11 }}
+              />
+              <Tooltip />
+              <Bar dataKey="count" fill="#0f766e" name={fr.app.kpiFeedbacks} radius={[0, 5, 5, 0]} />
             </BarChart>
           </ResponsiveContainer>
         ) : (

@@ -18,6 +18,7 @@ export function InsightsPanel({
   initialSummary,
   product,
   region,
+  segment,
   to,
 }: {
   category: string;
@@ -26,6 +27,7 @@ export function InsightsPanel({
   initialSummary: InsightsSummary | null;
   product: string;
   region: string;
+  segment: string;
   to: string;
 }) {
   const [summary, setSummary] = useState(initialSummary);
@@ -42,7 +44,7 @@ export function InsightsPanel({
       const response = await fetch("/api/insights", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ from, to, product, region, category }),
+        body: JSON.stringify({ from, to, product, region, category, segment }),
       });
       const result = (await response.json()) as {
         error?: string;
