@@ -1,4 +1,14 @@
 fastapi==0.115.12
 uvicorn[standard]==0.34.0
+python-multipart==0.0.20
+faster-whisper==1.1.1
+presidio-analyzer==2.2.366
+presidio-anonymizer==2.2.366
+spacy==3.8.11
+fr_core_news_md @ https://github.com/explosion/spacy-models/releases/download/fr_core_news_md-3.8.0/fr_core_news_md-3.8.0-py3-none-any.whl
+rapidfuzz==3.14.3
+mistralai==1.9.11
+anthropic==0.75.0
+jsonschema==4.25.1
 pytest==8.3.5
 httpx==0.28.1
