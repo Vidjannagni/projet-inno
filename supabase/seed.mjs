@@ -31,8 +31,15 @@ async function request(path, options = {}) {
   if (!response.ok) {
     throw new Error(`${options.method ?? "GET"} ${path}: ${await response.text()}`);
   }
-  if (response.status === 204) return null;
-  return response.json();
+  const body = await response.text();
+  if (!body.trim()) return null;
+  try {
+    return JSON.parse(body);
+  } catch (error) {
+    throw new Error(`Réponse JSON invalide pour ${options.method ?? "GET"} ${path}.`, {
+      cause: error,
+    });
+  }
 }
 
 async function upsert(table, rows, conflict) {
