@@ -5,7 +5,7 @@
 1. Importez `Vidjannagni/projet-inno` dans Vercel et sélectionnez **Next.js**.
 2. Définissez **Root Directory** sur `web` et activez l'installation automatique.
 3. Utilisez Node.js 20 ou plus récent. La commande de build est `npm run build`.
-4. Appliquez d'abord `supabase/schema.sql` dans le SQL Editor du projet Supabase cible.
+4. Pour un nouveau projet Supabase, appliquez une seule fois le contenu complet de `supabase/schema.sql` dans le SQL Editor. Pour un projet existant ayant déjà le schéma de base, exécutez successivement `supabase/migrations/002_territories_doctors.sql`, `003_insight_crm_scope.sql` puis `004_admin_territory_assignments.sql`. Les migrations sont idempotentes ; ne relancez pas le schéma complet sur une base déjà initialisée.
 5. Ajoutez les variables ci-dessous dans **Settings → Environment Variables**. Configurez-les séparément pour **Production** et **Preview**. Pour isoler les essais, préférez un projet Supabase dédié aux previews.
 
 | Variable | Obligatoire | Valeur / usage |
@@ -46,7 +46,9 @@ cd web
 npm run seed
 ```
 
-Le seed lit le catalogue versionné dans `supabase/data/sothema_products.csv` et envoie les données directement au projet configuré. Vérifiez l'environnement avant de l'exécuter : il crée ou met à jour les comptes de démonstration et les données associées.
+Le seed lit le catalogue versionné dans `supabase/data/sothema_products.csv` et envoie les données directement au projet configuré. Après application du schéma ou des migrations ci-dessus, relancez `npm run seed` pour créer ou mettre à jour les territoires, les comptes de démonstration, les médecins fictifs et leurs portefeuilles. Vérifiez l'environnement avant de l'exécuter : le seed cible directement le projet configuré.
+
+L'import des médecins/portefeuilles est disponible dans `/admin`. Les colonnes obligatoires, règles de validation et modèles fictifs sont documentés dans [CRM_ALIGNMENT.md](./CRM_ALIGNMENT.md).
 
 ## Vérification après déploiement
 

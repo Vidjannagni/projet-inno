@@ -1,4 +1,4 @@
-# Architecture, catalogue et anonymisation
+# Architecture, territoires et anonymisation
 
 ## Architecture applicative
 
@@ -30,6 +30,63 @@ Cette anonymisation est déterministe mais **ne remplace pas un outil de détect
 ## Données, rôles et reporting
 
 PostgreSQL stocke profils/rôles, segments thérapeutiques, produits, catégories, retours structurés, alertes, corrections et synthèses. Les politiques RLS limitent l'accès des MSR à leurs retours, des managers à leur équipe, et des rôles spécialisés à leurs fonctions. Le service-role Supabase est réservé au code serveur et au seed.
+
+## Territoires et portefeuille médecins
+
+Chaque manager est rattaché à un territoire. Les profils MSR portent le manager et le territoire de rattachement. `doctors` conserve uniquement le nom professionnel, la spécialité, la ville, le territoire, le secteur, la priorité et la référence CRM externe. `msr_doctors` définit le portefeuille et la fréquence de visite. Un retour peut être associé à un médecin ou rester un retour rapide sans médecin.
+
+Le trigger `feedbacks_fill_hierarchy` copie le territoire et le manager du profil MSR lors de l'insertion. Il refuse un médecin qui n'appartient pas au portefeuille. Les politiques RLS limitent les médecins visibles pour un MSR à son portefeuille, et les données manager à son équipe/territoire. L'interface applique en plus les mêmes limites; les pages d'un médecin non autorisé retournent 404.
+
+```mermaid
+erDiagram
+  TERRITORIES ||--o{ TERRITORIES : parent
+  TERRITORIES ||--o{ PROFILES : "affecte"
+  PROFILES ||--o{ PROFILES : "manager de"
+  PROFILES ||--o{ MSR_DOCTORS : "portefeuille MSR"
+  DOCTORS ||--o{ MSR_DOCTORS : "médecin du portefeuille"
+  PROFILES ||--o{ FEEDBACKS : "auteur MSR"
+  DOCTORS o|--o{ FEEDBACKS : "retour pour"
+  FEEDBACKS ||--o{ ALERTS : "pharmacovigilance"
+  FEEDBACKS ||--o{ FEEDBACK_CATEGORIES : "catégorisé"
+  CATEGORIES ||--o{ FEEDBACK_CATEGORIES : "taxonomie"
+
+  TERRITORIES {
+    uuid id PK
+    text name
+    text kind
+    uuid parent_id FK
+  }
+  PROFILES {
+    uuid id PK
+    text role
+    uuid manager_id FK
+    uuid territory_id FK
+  }
+  DOCTORS {
+    uuid id PK
+    text full_name
+    text specialty
+    text city
+    uuid territory_id FK
+    text priority
+    text external_ref
+  }
+  MSR_DOCTORS {
+    uuid msr_id PK,FK
+    uuid doctor_id PK,FK
+    int visit_frequency_days
+  }
+  FEEDBACKS {
+    uuid id PK
+    uuid msr_id FK
+    uuid doctor_id FK
+    uuid manager_id FK
+    uuid territory_id FK
+    text raw_text_anonymized
+  }
+```
+
+Le tableau dashboard applique les filtres de territoire, manager, MSR, spécialité et médecin aux vues analytiques. `v_doctor_coverage` et les vues `powerbi_feedback_*` sont destinées au reporting connecté à PostgreSQL.
 
 Les vues `powerbi_feedback_overview` et `powerbi_feedback_daily` présentent les produits et segments, ainsi que les mesures de reporting, sans le texte libre. Le compte Power BI doit utiliser un rôle de lecture dédié (`powerbi_reader`) et une connexion protégée ; ne jamais utiliser la clé service-role ou un compte propriétaire. La procédure est décrite dans le [README](../README.md#power-bi).
 

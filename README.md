@@ -8,7 +8,9 @@ Le produit déployable est une seule application Next.js 15 (App Router, TypeScr
 
 Le pipeline TypeScript dans `web/src/lib/ai/` transcrit l'audio en français, anonymise le texte avant tout appel externe, rapproche les produits du catalogue Sothema et structure le retour. Le fournisseur `mock` est déterministe et fonctionne sans clé. L'audio est temporaire, n'est pas stocké et le texte non anonymisé n'est pas enregistré.
 
-Voir [l'architecture détaillée](./docs/architecture.md) et le [guide Vercel](./docs/DEPLOY.md).
+Les MSR travaillent depuis « Mes médecins » (`/`) avec un espace et un historique par médecin, ainsi qu'un retour rapide sans rattachement. Les managers disposent d'une vue limitée à leur territoire. Le tableau marketing comprend les filtres organisationnels et la couverture des portefeuilles.
+
+Voir [l'architecture détaillée](./docs/ARCHITECTURE.md), l'[alignement CRM et l'import](./docs/CRM_ALIGNMENT.md), la [note de confidentialité](./docs/PRIVACY.md) et le [guide Vercel](./docs/DEPLOY.md).
 
 ## Démarrage local ou dans Codespaces
 
@@ -22,7 +24,7 @@ npm install
 
 Renseignez dans `web/.env.local` au minimum `NEXT_PUBLIC_SUPABASE_URL` et `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Pour le seed et les routes serveur, renseignez aussi `SUPABASE_SERVICE_ROLE_KEY`. Gardez `LLM_PROVIDER=mock` et `STT_PROVIDER=mock` pour tester sans fournisseur externe. Le seed a également besoin de `DEMO_USER_PASSWORD` (12 caractères minimum).
 
-Appliquez le schéma une seule fois dans **Supabase → SQL Editor** en copiant le contenu complet de `supabase/schema.sql`. Puis, depuis `web/` :
+Pour un projet Supabase neuf, appliquez une seule fois le contenu complet de `supabase/schema.sql` dans **Supabase → SQL Editor**. Pour un projet existant, appliquez dans l'ordre `supabase/migrations/002_territories_doctors.sql`, `003_insight_crm_scope.sql` et `004_admin_territory_assignments.sql`. Puis, depuis `web/` :
 
 ```sh
 npm run seed
@@ -33,11 +35,15 @@ Ouvrez `http://localhost:3000`. Les comptes de démonstration sont `msr.demo@exa
 
 Les variables et les étapes de configuration Vercel/Supabase Auth sont détaillées dans [docs/DEPLOY.md](./docs/DEPLOY.md). Ne commitez jamais `.env.local` ni une clé Supabase.
 
+### Données CRM et import
+
+Les médecins de démonstration sont fictifs. L'administration permet de gérer les territoires, médecins, rattachements manager/MSR et portefeuilles. Pour charger un export CRM, utilisez les modèles [médecins](./supabase/data/doctors_template.csv) et [portefeuilles](./supabase/data/portfolios_template.csv) depuis l'onglet « Import CSV » de `/admin`. Les colonnes et règles de rapprochement sont décrites dans [docs/CRM_ALIGNMENT.md](./docs/CRM_ALIGNMENT.md).
+
 ## Catalogue de référence
 
 Le seed lit, sans le modifier, `supabase/data/sothema_products.csv` et importe ses segments, marques et présentations. Les marques sont uniques par segment, pas globalement : `COQ PARACETAMOL` existe en Pédiatrie et en Pneumologie et une mention non contextualisée doit rester à vérifier. Il n'y a pas de produit de remplacement pour l'Urologie, absente de la source. Une marque concurrente hors catalogue est conservée comme concurrent et ne doit pas être forcée vers un produit Sothema.
 
-Le rapprochement de produit est une aide à la structuration ; les scores faibles, ambiguïtés et autres motifs de doute sont signalés pour correction par marketing/manager. Voir [catalogue et anonymisation](./docs/architecture.md#catalogue-sothema-et-rapprochement).
+Le rapprochement de produit est une aide à la structuration ; les scores faibles, ambiguïtés et autres motifs de doute sont signalés pour correction par marketing/manager. Voir [catalogue et anonymisation](./docs/ARCHITECTURE.md#catalogue-sothema-et-rapprochement).
 
 ## Tests et évaluation
 
@@ -55,6 +61,6 @@ Le jeu d'évaluation contient 40 retours français fictifs associés à des marq
 
 ## Power BI
 
-Le schéma fournit les vues PostgreSQL `powerbi_feedback_overview` et `powerbi_feedback_daily`. Elles exposent notamment la date, la région, le produit, le segment thérapeutique, le sentiment, les catégories et les indicateurs de vérification/pharmacovigilance, sans texte libre. Les rôles RLS et les privilèges de reporting limitent l'accès aux colonnes nécessaires.
+Le schéma fournit les vues PostgreSQL `powerbi_feedback_overview`, `powerbi_feedback_daily` et `v_doctor_coverage`. Elles exposent notamment territoire, manager, MSR, médecin/spécialité/ville, couverture et mesures agrégées, sans texte libre dans les vues Power BI. Les privilèges de reporting limitent l'accès aux colonnes nécessaires.
 
 Dans Power BI, utilisez le connecteur PostgreSQL avec l'hôte, la base, le port et le mode SSL du projet Supabase, puis sélectionnez ces vues dans le schéma `public`. Configurez un compte de reporting dédié et accordez-lui le rôle `powerbi_reader` ; n'utilisez ni la clé `service_role` ni un compte propriétaire. Les vues et les privilèges sont définis dans [supabase/schema.sql](./supabase/schema.sql).
