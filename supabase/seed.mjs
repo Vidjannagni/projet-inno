@@ -110,35 +110,103 @@ function parseCsv(source) {
   });
 }
 
-const roles = [
-  {
-    email: "msr.demo@example.test",
-    full_name: "Camille Martin",
-    role: "msr",
-    region: "Île-de-France",
-    manager_email: "manager.demo@example.test",
-  },
+const territoryNames = ["Casablanca", "Rabat", "Marrakech-Safi"];
+const territoryIds = new Map(
+  territoryNames.map((name) => [name, stableId(`territory:${name}`)]),
+);
+const territoryRows = territoryNames.map((name, index) => ({
+  id: territoryIds.get(name),
+  name,
+  kind: index === 2 ? "region" : "city",
+  parent_id: null,
+}));
+
+const managers = [
   {
     email: "manager.demo@example.test",
-    full_name: "Alex Bernard",
-    role: "manager",
-    region: "Île-de-France",
+    full_name: "Gestionnaire Démo Casablanca",
+    territory: "Casablanca",
+    region: "Casablanca",
   },
   {
+    email: "manager.rabat.demo@example.test",
+    full_name: "Gestionnaire Démo Rabat",
+    territory: "Rabat",
+    region: "Rabat",
+  },
+  {
+    email: "manager.marrakech.demo@example.test",
+    full_name: "Gestionnaire Démo Marrakech",
+    territory: "Marrakech-Safi",
+    region: "Marrakech-Safi",
+  },
+];
+const msrs = [
+  {
+    email: "msr.demo@example.test",
+    full_name: "Délégué Démo Casablanca 01",
+    territory: "Casablanca",
+    manager_email: managers[0].email,
+  },
+  {
+    email: "msr.casablanca.2.demo@example.test",
+    full_name: "Délégué Démo Casablanca 02",
+    territory: "Casablanca",
+    manager_email: managers[0].email,
+  },
+  {
+    email: "msr.rabat.1.demo@example.test",
+    full_name: "Délégué Démo Rabat 01",
+    territory: "Rabat",
+    manager_email: managers[1].email,
+  },
+  {
+    email: "msr.rabat.2.demo@example.test",
+    full_name: "Délégué Démo Rabat 02",
+    territory: "Rabat",
+    manager_email: managers[1].email,
+  },
+  {
+    email: "msr.marrakech.1.demo@example.test",
+    full_name: "Délégué Démo Marrakech 01",
+    territory: "Marrakech-Safi",
+    manager_email: managers[2].email,
+  },
+  {
+    email: "msr.marrakech.2.demo@example.test",
+    full_name: "Délégué Démo Marrakech 02",
+    territory: "Marrakech-Safi",
+    manager_email: managers[2].email,
+  },
+];
+const roles = [
+  ...managers.map((manager) => ({
+    ...manager,
+    role: "manager",
+    region: manager.region,
+    territory_name: manager.territory,
+  })),
+  ...msrs.map((msr) => ({
+    ...msr,
+    role: "msr",
+    region: msr.territory,
+    territory_name: msr.territory,
+  })),
+  {
     email: "marketing.demo@example.test",
-    full_name: "Louise Petit",
+    full_name: "Équipe Marketing Démo",
     role: "marketing",
     region: "National",
   },
   {
     email: "pharmacovigilance.demo@example.test",
-    full_name: "Nora Robert",
+    full_name: "Équipe Pharmacovigilance Démo",
     role: "pharmacovigilance",
     region: "National",
   },
   {
     email: "admin.demo@example.test",
-    full_name: "Équipe administration",
+    full_name: "Administration Démo",
     role: "admin",
     region: "National",
   },
@@ -194,6 +262,37 @@ const demoEntries = [
   ["Système nerveux central (SNC)", "NOOTROPYL", "Le médecin apprécie le profil de NOOTROPYL et souhaite poursuivre l’évaluation.", "efficacite", "positif"],
 ];
 
+const doctorSpecialties = [
+  "médecine générale",
+  "pédiatrie",
+  "cardiologie",
+  "gynécologie",
+  "ORL",
+  "pneumologie",
+  "rhumatologie",
+  "dermatologie",
+  "gastro-entérologie",
+  "endocrinologie",
+  "urologie",
+];
+const doctors = Array.from({ length: 30 }, (_, index) => {
+  const territoryIndex = Math.floor(index / 10);
+  const territory = territoryNames[territoryIndex];
+  const number = String(index + 1).padStart(2, "0");
+  return {
+    id: stableId(`doctor:DEMO-DOC-${number}`),
+    external_ref: `DEMO-DOC-${number}`,
+    full_name: `Dr Exemple ${number}`,
+    specialty: doctorSpecialties[index % doctorSpecialties.length],
+    city: territory === "Marrakech-Safi" ? "Marrakech" : territory,
+    territory_id: territoryIds.get(territory),
+    sector: ["public", "private", "mixed"][index % 3],
+    priority: ["A", "B", "C"][index % 3],
+    is_active: true,
+    territory_name: territory,
+  };
+});
+
 const csvPath = fileURLToPath(new URL("./data/sothema_products.csv", import.meta.url));
 const catalogue = parseCsv(await readFile(csvPath, "utf8"));
 const catalogueKeys = new Set(catalogue.map(({ segment, brand }) => `${segment}\0${brand}`));
@@ -242,17 +341,38 @@ for (const user of roles) {
 }
 
 const userIdsByEmail = new Map(usersWithIds.map((user) => [user.email, user.id]));
+await upsert("territories", territoryRows, "id");
 await upsert(
   "profiles",
-  usersWithIds.map(({ id, full_name, role, region, manager_email = null }) => ({
+  usersWithIds.map(({ id, full_name, role, region, manager_email = null, territory_name = null }) => ({
     id,
     full_name,
     role,
     region,
     manager_id: manager_email ? userIdsByEmail.get(manager_email) : null,
+    territory_id: territory_name ? territoryIds.get(territory_name) : null,
   })),
   "id",
 );
+await upsert(
+  "doctors",
+  doctors.map(({ territory_name: _territoryName, ...doctor }) => doctor),
+  "external_ref",
+);
+const portfolioRows = msrs.flatMap((msr, msrIndex) => {
+  const territoryIndex = Math.floor(msrIndex / 2);
+  const firstDoctor = territoryIndex * 10;
+  const localStart = msrIndex % 2 === 0 ? 0 : 2;
+  return Array.from({ length: 8 }, (_, offset) => {
+    const doctorIndex = firstDoctor + localStart + offset;
+    return {
+      msr_id: userIdsByEmail.get(msr.email),
+      doctor_id: doctors[doctorIndex].id,
+      visit_frequency_days: [14, 30, 45][doctorIndex % 3],
+    };
+  });
+});
+await upsert("msr_doctors", portfolioRows, "msr_id,doctor_id");
 await upsert(
   "therapeutic_segments",
   segments.map((name) => ({
@@ -283,31 +403,38 @@ await request("/rest/v1/products?segment_id=is.null", {
 await upsert("categories", categoryRows, "slug");
 
 const categoryIds = new Map(categoryRows.map(({ slug, id }) => [slug, id]));
-const feedbacks = demoEntries.map(([segment, brand, text, category, sentiment], index) => ({
-  id:
-    index < 30
-      ? `40000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`
-      : stableId(`demo-feedback:${index + 1}`),
-  msr_id: usersWithIds[0].id,
-  created_at: new Date(Date.now() - index * 86_400_000).toISOString(),
-  source: "text",
-  raw_text_anonymized: text,
-  product_id: productIds.get(`${segment}\0${brand}`),
-  product_label_ai: brand,
-  segment_id: segmentIds.get(segment),
-  product_match_score: 1,
-  review_reasons: [],
-  doctor_specialty: segment,
-  objection_or_need: text,
-  competitor_mentioned: null,
-  sentiment,
-  adverse_event: category === "tolerance_securite",
-  adverse_event_excerpt: category === "tolerance_securite" ? text : null,
-  confidence: 0.9,
-  needs_review: false,
-  region: roles[0].region,
-  processing_status: "completed",
-}));
+const feedbacks = demoEntries.map(([segment, brand, text, category, sentiment], index) => {
+  const doctorIndex = index % doctors.length;
+  const territoryIndex = Math.floor(doctorIndex / 10);
+  const localDoctorIndex = doctorIndex % 10;
+  const assignedMsrIndex = territoryIndex * 2 + (localDoctorIndex >= 8 ? 1 : 0);
+  const authorEmail = msrs[assignedMsrIndex].email;
+  return {
+    id: stableId(`demo-feedback:${index + 1}`),
+    msr_id: userIdsByEmail.get(authorEmail),
+    doctor_id: doctors[doctorIndex].id,
+    territory_id: territoryIds.get(doctors[doctorIndex].territory_name),
+    manager_id: userIdsByEmail.get(managers[territoryIndex].email),
+    created_at: new Date(Date.now() - index * 86_400_000).toISOString(),
+    source: "text",
+    raw_text_anonymized: text,
+    product_id: productIds.get(`${segment}\0${brand}`),
+    product_label_ai: brand,
+    segment_id: segmentIds.get(segment),
+    product_match_score: 1,
+    review_reasons: [],
+    doctor_specialty: doctors[doctorIndex].specialty,
+    objection_or_need: text,
+    competitor_mentioned: null,
+    sentiment,
+    adverse_event: category === "tolerance_securite",
+    adverse_event_excerpt: category === "tolerance_securite" ? text : null,
+    confidence: 0.9,
+    needs_review: false,
+    region: doctors[doctorIndex].territory_name,
+    processing_status: "completed",
+  };
+});
 await upsert("feedbacks", feedbacks, "id");
 await upsert(
   "feedback_categories",
@@ -331,5 +458,5 @@ await upsert(
 );
 
 console.log(
-  `Seed terminé : ${usersWithIds.length} comptes, ${segments.length} segments, ${catalogue.length} produits, ${feedbacks.length} retours.`,
+  `Seed terminé : ${usersWithIds.length} comptes, ${territoryRows.length} territoires, ${doctors.length} médecins fictifs, ${portfolioRows.length} liens de portefeuille, ${segments.length} segments, ${catalogue.length} produits, ${feedbacks.length} retours.`,
 );
