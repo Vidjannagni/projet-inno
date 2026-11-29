@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   updates: [] as Record<string, unknown>[],
   categories: [] as Record<string, unknown>[],
   alerts: [] as Record<string, unknown>[],
+  alertDeleteCalls: 0,
+  failCompletionUpdate: false,
 }));
 
 vi.mock("next/server", async (importOriginal) => {
@@ -46,8 +48,8 @@ import { POST } from "./route";
 
 const feedbackId = "40000000-0000-4000-8000-000000000001";
 
-function resolvedQuery(data: unknown = null) {
-  const result = { data, error: null };
+function resolvedQuery(data: unknown = null, error: { message: string } | null = null) {
+  const result = { data, error };
   const builder = {
     select: () => builder,
     eq: () => builder,
@@ -98,7 +100,9 @@ function createAdminMock() {
           },
           update: (values: Record<string, unknown>) => {
             mocks.updates.push(values);
-            return resolvedQuery();
+            return mocks.failCompletionUpdate && values.processing_status === "completed"
+              ? resolvedQuery(null, { message: "Completion update failed" })
+              : resolvedQuery();
           },
         };
       }
@@ -117,7 +121,10 @@ function createAdminMock() {
             mocks.alerts.push(alert);
             return resolvedQuery();
           },
-          delete: () => resolvedQuery(),
+          delete: () => {
+            mocks.alertDeleteCalls += 1;
+            return resolvedQuery();
+          },
         };
       }
       throw new Error(`Unexpected table: ${table}`);
@@ -134,6 +141,8 @@ describe("POST /api/feedback", () => {
     mocks.updates = [];
     mocks.categories = [];
     mocks.alerts = [];
+    mocks.alertDeleteCalls = 0;
+    mocks.failCompletionUpdate = false;
     mocks.after.mockImplementation((callback: () => Promise<void>) => {
       mocks.callbacks.push(callback);
     });
@@ -277,6 +286,45 @@ describe("POST /api/feedback", () => {
 
     expect(response.status).toBe(202);
     await mocks.callbacks[0]();
+    expect(mocks.updates.at(-1)).toEqual({ processing_status: "error" });
+    logError.mockRestore();
+  });
+
+  it("keeps a created pharmacovigilance alert if final feedback completion fails", async () => {
+    const logError = vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.failCompletionUpdate = true;
+    mocks.processFeedback.mockResolvedValue({
+      source: "text",
+      raw_text_anonymized: "Le patient signale une allergie.",
+      transcript_duration_s: null,
+      product_id: null,
+      product_label_ai: null,
+      segment_id: null,
+      product_match_score: null,
+      review_reasons: ["product_unmatched"],
+      doctor_specialty: null,
+      objection_or_need: "Allergie rapportée",
+      competitor_mentioned: null,
+      sentiment: "négatif",
+      categories: ["tolerance_securite"],
+      adverse_event: true,
+      adverse_event_excerpt: "allergie",
+      confidence: 0.8,
+      needs_review: true,
+    });
+    const body = new FormData();
+    body.set("text", "Retour sur une allergie.");
+    const response = await POST(
+      new Request("http://localhost/api/feedback", { method: "POST", body }),
+    );
+
+    expect(response.status).toBe(202);
+    await mocks.callbacks[0]();
+
+    expect(mocks.alerts).toEqual([
+      { feedback_id: feedbackId, type: "adverse_event", status: "open" },
+    ]);
+    expect(mocks.alertDeleteCalls).toBe(0);
     expect(mocks.updates.at(-1)).toEqual({ processing_status: "error" });
     logError.mockRestore();
   });

@@ -3,7 +3,7 @@ const PHONE_PATTERN = /(?<!\w)(?:\+212|00212|\+33|0033|0)(?:[\s().-]*\d){9}(?!\d
 const ADDRESS_PATTERN =
   /\b\d{1,5}\s+(?:bis\s+|ter\s+)?(?:rue|avenue|av\.|boulevard|bd\.|place|chemin|impasse|allée|allee|route|passage|quai)\s+[^,.;\n]+/giu;
 const TITLED_PERSON_PATTERN =
-  /\b(?:patient(?:e)?|M(?:me|lle|onsieur)?|Mme|Mlle|Mr|Monsieur|Madame|Dr|Docteur)\.?\s+[\p{Lu}][\p{L}\p{M}'-]*(?:\s+[\p{Lu}][\p{L}\p{M}'-]*)?/giu;
+  /\b(?:[Pp]atient(?:e)?|[Mm](?:me|lle|onsieur|adame|r)?|[Dd](?:r|octeur))\.?\s+[\p{Lu}][\p{L}\p{M}'-]*(?:\s+[\p{Lu}][\p{L}\p{M}'-]*)?/gu;
 
 export function anonymizeText(
   text: string,

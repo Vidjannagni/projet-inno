@@ -252,13 +252,6 @@ async function processAndStoreFeedback({
     }
   } catch (error) {
     console.error(`Traitement du retour ${feedbackId} impossible.`, error);
-    const { error: alertCleanupError } = await admin
-      .from("alerts")
-      .delete()
-      .eq("feedback_id", feedbackId);
-    if (alertCleanupError) {
-      console.error(`Nettoyage de l’alerte ${feedbackId} impossible.`, alertCleanupError);
-    }
     const { error: categoryCleanupError } = await admin
       .from("feedback_categories")
       .delete()
