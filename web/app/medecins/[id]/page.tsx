@@ -104,7 +104,11 @@ export default async function DoctorPage({
       </header>
 
       <section aria-label={fr.app.quickFeedbackTitle} className="mb-8 rounded-2xl border border-teal-100 bg-teal-50/50 p-4 sm:p-6">
-        <FeedbackCapture doctorId={doctor.id} hasPendingFeedback={(pendingData ?? []).length > 0} />
+        <FeedbackCapture
+          doctorId={doctor.id}
+          doctorLabel={doctor.full_name}
+          hasPendingFeedback={(pendingData ?? []).length > 0}
+        />
       </section>
 
       {lastProducts.length > 0 && (

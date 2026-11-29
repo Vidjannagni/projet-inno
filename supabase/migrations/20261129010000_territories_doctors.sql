@@ -1,3 +1,6 @@
+alter type public.feedback_source add value if not exists 'photo';
+alter type public.feedback_source add value if not exists 'mixed';
+
 create table if not exists public.territories (
   id uuid primary key default gen_random_uuid(),
   name text not null,
@@ -32,7 +35,22 @@ alter table public.profiles
 alter table public.feedbacks
   add column if not exists doctor_id uuid references public.doctors(id) on delete set null,
   add column if not exists territory_id uuid references public.territories(id) on delete set null,
-  add column if not exists manager_id uuid references public.profiles(id) on delete set null;
+  add column if not exists manager_id uuid references public.profiles(id) on delete set null,
+  add column if not exists document_extraction jsonb,
+  add column if not exists document_image_paths text[] not null default '{}';
+
+alter table public.feedbacks
+  drop constraint if exists feedback_review_reasons_allowed;
+alter table public.feedbacks
+  add constraint feedback_review_reasons_allowed check (
+    review_reasons <@ array[
+      'low_confidence',
+      'product_unmatched',
+      'product_ambiguous',
+      'no_category',
+      'document_unreadable'
+    ]::text[]
+  );
 
 create index if not exists feedbacks_doctor_created_idx
   on public.feedbacks (doctor_id, created_at desc);
@@ -347,6 +365,50 @@ grant select on public.audit_log to authenticated;
 grant select, insert, update, delete on public.territories, public.doctors,
   public.msr_doctors, public.audit_log to service_role;
 grant select, insert, update on public.profiles, public.feedbacks to service_role;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'feedback-images',
+  'feedback-images',
+  false,
+  1000000,
+  array['image/jpeg', 'image/png', 'image/webp']
+)
+on conflict (id) do update set
+  public = false,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "Authors and admins read stored feedback images" on storage.objects;
+create policy "Authors and admins read stored feedback images"
+on storage.objects for select to authenticated
+using (
+  bucket_id = 'feedback-images'
+  and (
+    split_part(name, '/', 1) = (select auth.uid())::text
+    or public.current_app_role() = 'admin'
+  )
+);
+drop policy if exists "Authors and admins insert stored feedback images" on storage.objects;
+create policy "Authors and admins insert stored feedback images"
+on storage.objects for insert to authenticated
+with check (
+  bucket_id = 'feedback-images'
+  and (
+    split_part(name, '/', 1) = (select auth.uid())::text
+    or public.current_app_role() = 'admin'
+  )
+);
+drop policy if exists "Authors and admins delete stored feedback images" on storage.objects;
+create policy "Authors and admins delete stored feedback images"
+on storage.objects for delete to authenticated
+using (
+  bucket_id = 'feedback-images'
+  and (
+    split_part(name, '/', 1) = (select auth.uid())::text
+    or public.current_app_role() = 'admin'
+  )
+);
 
 drop view if exists public.v_doctor_coverage;
 drop view if exists public.powerbi_feedback_overview;

@@ -11,7 +11,7 @@ create type public.app_role as enum (
   'admin'
 );
 
-create type public.feedback_source as enum ('voice', 'text');
+create type public.feedback_source as enum ('voice', 'text', 'photo', 'mixed');
 create type public.feedback_sentiment as enum ('positif', 'mitigé', 'négatif');
 create type public.alert_type as enum ('adverse_event');
 create type public.alert_status as enum ('open', 'treated');
@@ -60,6 +60,8 @@ create table public.feedbacks (
   reviewed_by uuid references public.profiles (id) on delete set null,
   reviewed_at timestamptz,
   region text,
+  document_extraction jsonb,
+  document_image_paths text[] not null default '{}',
   constraint transcript_duration_nonnegative check (
     transcript_duration_s is null or transcript_duration_s >= 0
   )
@@ -743,7 +745,8 @@ alter table public.feedbacks
       'low_confidence',
       'product_unmatched',
       'product_ambiguous',
-      'no_category'
+      'no_category',
+      'document_unreadable'
     ]::text[]
   );
 
@@ -1340,3 +1343,47 @@ revoke all on function public.admin_assign_msr_hierarchy(uuid, uuid, uuid)
 from public, anon;
 grant execute on function public.admin_assign_msr_hierarchy(uuid, uuid, uuid)
 to authenticated;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'feedback-images',
+  'feedback-images',
+  false,
+  1000000,
+  array['image/jpeg', 'image/png', 'image/webp']
+)
+on conflict (id) do update set
+  public = false,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "Authors and admins read stored feedback images" on storage.objects;
+create policy "Authors and admins read stored feedback images"
+on storage.objects for select to authenticated
+using (
+  bucket_id = 'feedback-images'
+  and (
+    split_part(name, '/', 1) = (select auth.uid())::text
+    or public.current_app_role() = 'admin'
+  )
+);
+drop policy if exists "Authors and admins insert stored feedback images" on storage.objects;
+create policy "Authors and admins insert stored feedback images"
+on storage.objects for insert to authenticated
+with check (
+  bucket_id = 'feedback-images'
+  and (
+    split_part(name, '/', 1) = (select auth.uid())::text
+    or public.current_app_role() = 'admin'
+  )
+);
+drop policy if exists "Authors and admins delete stored feedback images" on storage.objects;
+create policy "Authors and admins delete stored feedback images"
+on storage.objects for delete to authenticated
+using (
+  bucket_id = 'feedback-images'
+  and (
+    split_part(name, '/', 1) = (select auth.uid())::text
+    or public.current_app_role() = 'admin'
+  )
+);

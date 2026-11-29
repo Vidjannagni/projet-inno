@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   profileSingle: vi.fn(),
   processFeedback: vi.fn(),
   transcribeAudio: vi.fn(),
+  extractDocument: vi.fn(),
   callbacks: [] as (() => Promise<void>)[],
   insertedFeedback: undefined as Record<string, unknown> | undefined,
   portfolioDoctor: null as Record<string, unknown> | null,
@@ -42,6 +43,10 @@ vi.mock("@/lib/ai/pipeline", () => ({
 
 vi.mock("@/lib/ai/transcribe", () => ({
   transcribeAudio: mocks.transcribeAudio,
+}));
+
+vi.mock("@/lib/ai/vision", () => ({
+  extractDocument: mocks.extractDocument,
 }));
 
 import { POST } from "./route";
@@ -176,11 +181,28 @@ describe("POST /api/feedback", () => {
       adverse_event_excerpt: null,
       confidence: 0.95,
       needs_review: false,
+      document_extraction: null,
     });
     mocks.transcribeAudio.mockResolvedValue({
       text: "Le médecin rapporte une amélioration.",
       durationSeconds: 30,
     });
+    mocks.extractDocument.mockResolvedValue({
+      document_type: "posologie",
+      product_name: "ZYRTEC",
+      active_ingredient: "cétirizine",
+      dosage_forms_and_strengths: ["comprimé 10 mg"],
+      indications: [],
+      contraindications_warnings: [],
+      posology_summary: null,
+      manufacturer: "Sothema",
+      key_claims: [],
+      is_competitor_product: false,
+      language: "français",
+      legibility: 0.9,
+      extracted_text_excerpt: "ZYRTEC, comprimé 10 mg",
+    });
+    vi.stubEnv("STORE_IMAGES", "false");
   });
 
   it("creates a pending row and responds before AI processing", async () => {
@@ -420,5 +442,106 @@ describe("POST /api/feedback", () => {
 
     expect(response.status).toBe(413);
     expect(mocks.insertedFeedback).toBeUndefined();
+  });
+
+  it("extracts a photo and persists the structured document with the feedback", async () => {
+    const extraction = {
+      document_type: "posologie" as const,
+      product_name: "ZYRTEC",
+      active_ingredient: "cétirizine",
+      dosage_forms_and_strengths: ["comprimé 10 mg"],
+      indications: [],
+      contraindications_warnings: [],
+      posology_summary: null,
+      manufacturer: "Sothema",
+      key_claims: [],
+      is_competitor_product: false,
+      language: "français",
+      legibility: 0.9,
+      extracted_text_excerpt: "ZYRTEC, comprimé 10 mg",
+    };
+    mocks.processFeedback.mockResolvedValueOnce({
+      source: "mixed",
+      raw_text_anonymized: "Le médecin a partagé une brochure ZYRTEC.",
+      transcript_duration_s: null,
+      product_id: "product-id",
+      product_label_ai: "ZYRTEC",
+      segment_id: "segment-id",
+      product_match_score: 1,
+      review_reasons: [],
+      doctor_specialty: "allergologie",
+      objection_or_need: "Brochure partagée",
+      competitor_mentioned: null,
+      sentiment: "positif",
+      categories: ["demande_information"],
+      adverse_event: false,
+      adverse_event_excerpt: null,
+      confidence: 0.95,
+      needs_review: false,
+      document_extraction: extraction,
+    });
+    const body = new FormData();
+    body.set("text", "Le médecin a partagé cette brochure.");
+    body.append("images", new File(["photo"], "document.jpg", { type: "image/jpeg" }));
+
+    const response = await POST(
+      new Request("http://localhost/api/feedback", { method: "POST", body }),
+    );
+    expect(response.status).toBe(202);
+    expect(mocks.insertedFeedback).toMatchObject({ source: "mixed" });
+    await mocks.callbacks[0]();
+
+    expect(mocks.extractDocument).toHaveBeenCalledWith(
+      [{ mimeType: "image/jpeg", base64: Buffer.from("photo").toString("base64") }],
+      expect.objectContaining({ catalogueBrands: ["ZYRTEC"] }),
+    );
+    expect(mocks.processFeedback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: "Le médecin a partagé cette brochure.",
+        source: "mixed",
+        documentExtraction: expect.objectContaining({ product_name: "ZYRTEC" }),
+      }),
+    );
+    expect(mocks.updates).toContainEqual(
+      expect.objectContaining({
+        document_extraction: expect.objectContaining({ product_name: "ZYRTEC" }),
+        document_image_paths: [],
+      }),
+    );
+  });
+
+  it("rejects photos larger than the per-image limit", async () => {
+    const body = new FormData();
+    body.append(
+      "images",
+      new File([new Uint8Array(950_001)], "document.jpg", { type: "image/jpeg" }),
+    );
+    const response = await POST(
+      new Request("http://localhost/api/feedback", { method: "POST", body }),
+    );
+    expect(response.status).toBe(413);
+    expect(mocks.insertedFeedback).toBeUndefined();
+  });
+
+  it("rejects unsupported image MIME types", async () => {
+    const body = new FormData();
+    body.append("images", new File(["content"], "document.gif", { type: "image/gif" }));
+    const response = await POST(
+      new Request("http://localhost/api/feedback", { method: "POST", body }),
+    );
+    expect(response.status).toBe(415);
+    expect(mocks.insertedFeedback).toBeUndefined();
+  });
+
+  it("rejects a photo submission for a doctor outside the MSR portfolio", async () => {
+    const body = new FormData();
+    body.set("doctor_id", "20000000-0000-4000-8000-000000000002");
+    body.append("images", new File(["photo"], "document.jpg", { type: "image/jpeg" }));
+    const response = await POST(
+      new Request("http://localhost/api/feedback", { method: "POST", body }),
+    );
+    expect(response.status).toBe(403);
+    expect(mocks.insertedFeedback).toBeUndefined();
+    expect(mocks.extractDocument).not.toHaveBeenCalled();
   });
 });

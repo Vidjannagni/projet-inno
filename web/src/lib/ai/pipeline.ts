@@ -8,6 +8,11 @@ import {
   type CatalogueProduct,
   type ProductCandidate,
 } from "./product-matcher";
+import {
+  sanitizeVisionExtraction,
+  summarizeDocumentExtraction,
+  type VisionExtraction,
+} from "./vision";
 
 export const CATEGORY_SLUGS = [
   "prix",
@@ -48,10 +53,11 @@ export const ReviewReasonSchema = z.enum([
   "product_unmatched",
   "product_ambiguous",
   "no_category",
+  "document_unreadable",
 ]);
 
 export type ReviewReason = z.infer<typeof ReviewReasonSchema>;
-export type FeedbackSource = "voice" | "text";
+export type FeedbackSource = "voice" | "text" | "photo" | "mixed";
 
 export type ProcessedFeedback = {
   source: FeedbackSource;
@@ -71,6 +77,7 @@ export type ProcessedFeedback = {
   confidence: number;
   needs_review: boolean;
   review_reasons: ReviewReason[];
+  document_extraction: VisionExtraction | null;
 };
 
 export async function processFeedback(input: {
@@ -85,10 +92,22 @@ export async function processFeedback(input: {
     specialty: string;
     city: string | null;
   };
+  documentExtraction?: VisionExtraction | null;
 }): Promise<ProcessedFeedback> {
   const catalogueBrands = input.catalogue.map((product) => product.brand);
-  const anonymizedText = anonymizeText(
+  const documentExtraction = input.documentExtraction
+    ? sanitizeVisionExtraction(
+        input.documentExtraction,
+        catalogueBrands,
+        input.doctorContext ? [input.doctorContext.full_name] : [],
+      )
+    : null;
+  const combinedText = [
     input.text,
+    documentExtraction ? summarizeDocumentExtraction(documentExtraction) : "",
+  ].filter(Boolean).join("\n");
+  const anonymizedText = anonymizeText(
+    combinedText,
     catalogueBrands,
     input.doctorContext ? [input.doctorContext.full_name] : [],
   );
@@ -103,6 +122,17 @@ export async function processFeedback(input: {
     candidates.find((candidate) => candidate.brand === structured.product);
   const uniqueProduct =
     selectedProduct && !matching.ambiguous ? selectedProduct : null;
+  const documentProduct = documentExtraction?.product_name;
+  const documentProductInCatalogue =
+    documentProduct !== null &&
+    documentProduct !== undefined &&
+    input.catalogue.some(
+      (product) =>
+        normalizeProductName(product.brand) === normalizeProductName(documentProduct),
+    );
+  const documentCompetitor = documentExtraction?.product_name && !documentProductInCatalogue
+    ? `${documentExtraction.product_name}${documentExtraction.manufacturer ? ` (${documentExtraction.manufacturer})` : ""}`
+    : null;
   const confidenceThreshold =
     input.reviewConfidenceThreshold ??
     readThreshold(process.env.REVIEW_CONFIDENCE_THRESHOLD, 0.7);
@@ -126,6 +156,12 @@ export async function processFeedback(input: {
       categoryCount: structured.categories.length,
     }),
   );
+  if (
+    documentExtraction &&
+    (documentExtraction.document_type === "illisible" || documentExtraction.legibility < 0.4)
+  ) {
+    reviewReasons.push("document_unreadable");
+  }
 
   return {
     source: input.source,
@@ -139,7 +175,7 @@ export async function processFeedback(input: {
     product_match_score: matching.topCandidate?.score ?? null,
     doctor_specialty: input.doctorContext?.specialty ?? structured.doctor_specialty,
     objection_or_need: structured.objection_or_need,
-    competitor_mentioned: structured.competitor_mentioned,
+    competitor_mentioned: documentCompetitor ?? structured.competitor_mentioned,
     sentiment: structured.sentiment,
     categories: structured.categories,
     adverse_event: adverseEvent,
@@ -149,7 +185,12 @@ export async function processFeedback(input: {
     confidence: structured.confidence,
     needs_review: reviewReasons.length > 0,
     review_reasons: reviewReasons,
+    document_extraction: documentExtraction,
   };
+}
+
+function normalizeProductName(value: string) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("fr").trim();
 }
 
 export function getReviewReasons(input: {

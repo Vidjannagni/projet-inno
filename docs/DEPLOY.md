@@ -19,10 +19,26 @@
 | `LLM_MODEL` | Non | Remplace le modèle par défaut |
 | `STT_PROVIDER` | Non | `mock` par défaut, ou `groq`, `openai` |
 | `STT_API_KEY` | Selon le fournisseur | Clé du fournisseur de transcription |
+| `VISION_PROVIDER` | Non | `mock` par défaut, ou `anthropic`, `openai`, `mistral`, `gemini` |
+| `VISION_API_KEY` | Selon le fournisseur | Clé privée du fournisseur de vision sélectionné |
+| `VISION_BASE_URL` | Non | URL personnalisée du fournisseur de vision |
+| `VISION_MODEL` | Non | Modèle de vision ; défauts économiques : Haiku (Anthropic), `gpt-4o-mini` (OpenAI), Pixtral 12B (Mistral), Flash (Gemini) |
+| `VISION_MOCK_FIXTURE` | Non | Fixture déterministe : `posology`, `competitor` ou `unreadable` |
+| `STORE_IMAGES` | Non | `false` par défaut ; `true` conserve les images dans le bucket Supabase privé |
 | `REVIEW_CONFIDENCE_THRESHOLD` | Non | Seuil de vérification, `0.7` par défaut |
 | `PRODUCT_MATCH_THRESHOLD` | Non | Seuil de rapprochement produit, `0.8` par défaut |
 
-`LLM_PROVIDER=mock` et `STT_PROVIDER=mock` permettent de tester sans clés externes. Le mode mock ne convient qu'à la démonstration. Après toute modification d'une variable, redéployez pour qu'elle soit prise en compte.
+`LLM_PROVIDER=mock`, `STT_PROVIDER=mock` et `VISION_PROVIDER=mock` permettent de tester sans clés externes. Le mock vision fournit une notice Sothema fictive, une brochure concurrente fictive ou un document illisible selon `VISION_MOCK_FIXTURE`. Les modèles par défaut des fournisseurs vision sont `claude-3-5-haiku-latest`, `gpt-4o-mini`, `pixtral-12b-2409` et `gemini-2.0-flash`; confirmez leur disponibilité et leur tarification auprès du fournisseur avant activation. Après toute modification d'une variable, redéployez pour qu'elle soit prise en compte.
+
+Les photos sont réduites côté navigateur et limitées côté serveur à trois fichiers JPEG/PNG/WebP, 950 Ko par image, et 4,5 Mo pour la requête. Avec `STORE_IMAGES=false`, elles ne sont ni téléversées dans Storage ni conservées après extraction. Avec `true`, le serveur les place dans le bucket privé `feedback-images`; les politiques n'autorisent la lecture que par l'auteur et l'administration. Configurez une suppression quotidienne des objets âgés de plus de 30 jours dans Supabase Cron (exécution SQL avec un rôle d'administration) :
+
+```sql
+delete from storage.objects
+where bucket_id = 'feedback-images'
+  and created_at < now() - interval '30 days';
+```
+
+Le fournisseur vision reçoit les images et le prompt d'extraction configuré; les champs extraits sont ensuite anonymisés avant persistance et avant l'appel au fournisseur LLM de structuration. La configuration ne contacte que le fournisseur nommé par `VISION_PROVIDER`. Vérifiez la localisation, la rétention et les conditions contractuelles de traitement des images avec le fournisseur choisi.
 
 ## Supabase Auth
 
@@ -57,7 +73,8 @@ L'import des médecins/portefeuilles est disponible dans `/admin`. Les colonnes 
 3. Envoyez un retour texte, puis vérifiez son statut dans « Mes derniers retours » et sa présence sur `/dashboard`.
 4. Envoyez une note vocale de moins de 90 secondes et vérifiez son traitement.
 5. Envoyez un retour mentionnant un événement indésirable et vérifiez la création de l'alerte sur `/alerts`.
-6. Vérifiez les filtres par segment, les motifs « à vérifier », la correction d'un retour et la génération d'une synthèse sur `/dashboard`.
+6. Sur un espace médecin, joignez une photo d'un document fictif; vérifiez le retour `photo` ou `mixed`, l'extraction et le statut `document_unreadable` avec la fixture correspondante.
+7. Vérifiez les filtres par segment, les motifs « à vérifier », la correction d'un retour et la génération d'une synthèse sur `/dashboard`.
 
 ## Journaux et retour arrière
 

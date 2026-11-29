@@ -7,9 +7,11 @@
 - `supabase/` contient le schéma PostgreSQL, les migrations, les politiques RLS, les vues Power BI et le script de seed.
 - `evaluation/` contient les cas fictifs et le programme TypeScript exécuté par `npm run evaluate`.
 
-La route `POST /api/feedback` crée d'abord un retour à l'état `pending` et répond `202`. `after()` poursuit ensuite le traitement : transcription éventuelle, anonymisation, rapprochement produit, structuration, mise à jour du retour et création d'une alerte si un événement indésirable est détecté. Un échec est enregistré avec le statut `error`. Aucun audio brut ni texte non anonymisé n'est persisté.
+La route `POST /api/feedback` crée d'abord un retour à l'état `pending` et répond `202`. `after()` poursuit ensuite le traitement : transcription éventuelle, extraction vision de 1 à 3 photos, anonymisation, rapprochement produit, structuration, mise à jour du retour et création d'une alerte si un événement indésirable est détecté. Un échec est enregistré avec le statut `error`. Aucun audio brut ni texte non anonymisé n'est persisté; les photos sont éphémères par défaut.
 
 `llm.ts` est l'unique point d'appel aux fournisseurs LLM, via `fetch`. Il valide le JSON par schéma et réessaie une fois en cas de réponse invalide. `LLM_PROVIDER=mock` est le choix par défaut ; DeepSeek, Mistral et Anthropic sont sélectionnables par configuration. La transcription française utilise `STT_PROVIDER=mock`, `groq` ou `openai`. Les modes mock permettent la démonstration et les tests sans clé ni coût externe.
+
+`vision.ts` est le seul module qui appelle les fournisseurs d'image (Anthropic, OpenAI, Mistral ou Gemini) via `fetch`, avec une validation Zod stricte et un nouvel essai sur JSON invalide. `VISION_PROVIDER=mock` est le défaut. L'image est transmise directement au fournisseur vision configuré; les champs extraits passent ensuite par l'anonymiseur avant le LLM de structuration. `STORE_IMAGES=false` évite tout stockage de l'image; l'option de stockage utilise le bucket privé et une rétention de 30 jours.
 
 ## Catalogue Sothema et rapprochement
 

@@ -2,25 +2,43 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import Image from "next/image";
 import { fr } from "@/lib/i18n";
 
 const MAX_RECORDING_SECONDS = 90;
 const MAX_AUDIO_BYTES = 4 * 1024 * 1024;
+const MAX_COMPRESSED_IMAGE_BYTES = 900_000;
+const MAX_PHOTOS = 3;
 const AUDIO_MIME_TYPE = "audio/webm;codecs=opus";
+const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+type PhotoDraft = {
+  id: string;
+  file: File;
+  previewUrl: string;
+};
 
 export function FeedbackCapture({
   hasPendingFeedback,
   doctorId,
+  doctorLabel,
 }: {
   hasPendingFeedback: boolean;
   doctorId?: string;
+  doctorLabel?: string;
 }) {
   const router = useRouter();
   const [text, setText] = useState("");
   const [recording, setRecording] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState("");
+  const [images, setImages] = useState<PhotoDraft[]>([]);
+  const [audioDraft, setAudioDraft] = useState<File | null>(null);
+  const [audioDurationDraft, setAudioDurationDraft] = useState<number | null>(null);
+  const captureDraft = useRef({ text, images });
+  const imageUrls = useRef<string[]>([]);
   const recorder = useRef<MediaRecorder | null>(null);
+  const imageInput = useRef<HTMLInputElement | null>(null);
   const audioChunks = useRef<Blob[]>([]);
   const stream = useRef<MediaStream | null>(null);
   const starting = useRef(false);
@@ -29,6 +47,10 @@ export function FeedbackCapture({
   const recordingStartedAt = useRef<number | null>(null);
   const recordingFailed = useRef(false);
 
+  useEffect(() => {
+    captureDraft.current = { text, images };
+  }, [text, images]);
+
   useEffect(
     () => () => {
       if (recordingTimeout.current !== null) {
@@ -36,6 +58,7 @@ export function FeedbackCapture({
       }
       if (recorder.current?.state === "recording") recorder.current.stop();
       stream.current?.getTracks().forEach((track) => track.stop());
+      imageUrls.current.forEach((url) => URL.revokeObjectURL(url));
     },
     [],
   );
@@ -71,7 +94,16 @@ export function FeedbackCapture({
         return;
       }
 
-      if (clearText) setText("");
+      if (clearText) {
+        setText("");
+        setAudioDraft(null);
+        setAudioDurationDraft(null);
+        images.forEach((image) => {
+          URL.revokeObjectURL(image.previewUrl);
+          imageUrls.current = imageUrls.current.filter((url) => url !== image.previewUrl);
+        });
+        setImages([]);
+      }
       setMessage(fr.app.sent);
       router.refresh();
     } catch (error) {
@@ -82,11 +114,61 @@ export function FeedbackCapture({
     }
   }
 
-  async function sendText(event: FormEvent<HTMLFormElement>) {
+  async function sendCapture(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formData = new FormData();
     formData.set("text", text);
+    if (audioDraft) {
+      formData.set("audio", audioDraft);
+      if (audioDurationDraft !== null) {
+        formData.set("duration_s", String(audioDurationDraft));
+      }
+    }
+    images.forEach((image) => formData.append("images", image.file));
     await send(formData, true);
+  }
+
+  async function addPhoto(file: File) {
+    if (images.length >= MAX_PHOTOS) {
+      setMessage(fr.errors.tooManyImages);
+      return;
+    }
+    if (!IMAGE_TYPES.has(file.type.toLowerCase())) {
+      setMessage(fr.errors.imageUnsupported);
+      return;
+    }
+    try {
+      const compressed = await compressImage(file);
+      const previewUrl = URL.createObjectURL(compressed);
+      imageUrls.current.push(previewUrl);
+      setImages((current) => {
+        if (current.length >= MAX_PHOTOS) {
+          URL.revokeObjectURL(previewUrl);
+          imageUrls.current = imageUrls.current.filter((url) => url !== previewUrl);
+          setMessage(fr.errors.tooManyImages);
+          return current;
+        }
+        return [
+          ...current,
+          { id: crypto.randomUUID(), file: compressed, previewUrl },
+        ];
+      });
+      setMessage("");
+    } catch (error) {
+      console.error("Compression de la photo impossible.", error);
+      setMessage(fr.errors.imageTooLarge);
+    }
+  }
+
+  function removePhoto(photoId: string) {
+    setImages((current) => {
+      const photo = current.find((item) => item.id === photoId);
+      if (photo) {
+        URL.revokeObjectURL(photo.previewUrl);
+        imageUrls.current = imageUrls.current.filter((url) => url !== photo.previewUrl);
+      }
+      return current.filter((item) => item.id !== photoId);
+    });
   }
 
   async function startRecording() {
@@ -154,6 +236,12 @@ export function FeedbackCapture({
         const formData = new FormData();
         formData.set("audio", audio);
         if (duration !== null) formData.set("duration_s", String(duration));
+        if (captureDraft.current.text.trim() || captureDraft.current.images.length > 0) {
+          setAudioDraft(audio);
+          setAudioDurationDraft(duration);
+          setMessage("");
+          return;
+        }
         if (doctorId) formData.set("doctor_id", doctorId);
         void send(
           formData,
@@ -196,26 +284,94 @@ export function FeedbackCapture({
 
   return (
     <section className="flex flex-col items-center">
-      <button
-        aria-label={recording ? fr.app.stopAndSend : fr.app.record}
-        className={`flex h-40 w-40 touch-manipulation items-center justify-center rounded-full text-base font-semibold text-white shadow-lg transition active:scale-95 disabled:cursor-wait disabled:opacity-60 ${
-          recording ? "animate-pulse bg-rose-700" : "bg-teal-800 hover:bg-teal-900"
-        }`}
-        disabled={submitting}
-        onClick={toggleRecording}
-        type="button"
-      >
-        {recording ? fr.app.stopAndSend : fr.app.record}
-      </button>
-      <form className="mt-7 w-full" onSubmit={sendText}>
+      <div className="flex w-full items-center justify-center gap-4">
+        <button
+          aria-label={recording ? fr.app.stopAndSend : fr.app.record}
+          className={`flex h-36 w-36 shrink-0 touch-manipulation items-center justify-center rounded-full text-center text-base font-semibold text-white shadow-lg transition active:scale-95 disabled:cursor-wait disabled:opacity-60 ${
+            recording ? "animate-pulse bg-rose-700" : "bg-teal-800 hover:bg-teal-900"
+          }`}
+          disabled={submitting}
+          onClick={toggleRecording}
+          type="button"
+        >
+          {recording ? fr.app.stopAndSend : fr.app.record}
+        </button>
+        <div className="flex flex-col items-center gap-2">
+          <input
+            accept="image/*"
+            capture="environment"
+            className="sr-only"
+            disabled={submitting || images.length >= MAX_PHOTOS}
+            multiple
+            onChange={(event) => {
+              const selected = Array.from(event.target.files ?? []);
+              event.target.value = "";
+              selected.slice(0, MAX_PHOTOS - images.length).forEach((file) => void addPhoto(file));
+            }}
+            ref={imageInput}
+            type="file"
+          />
+          <button
+            aria-label={fr.app.addPhoto}
+            className="flex min-h-16 min-w-20 flex-col items-center justify-center rounded-2xl border border-teal-200 bg-white px-3 text-xs font-semibold text-teal-900 shadow-sm hover:bg-teal-50 disabled:opacity-50"
+            disabled={submitting || images.length >= MAX_PHOTOS}
+            onClick={() => imageInput.current?.click()}
+            type="button"
+          >
+            <CameraIcon />
+            {fr.app.addPhoto}
+          </button>
+          <p className="max-w-28 text-center text-[11px] text-slate-500">
+            {images.length}/{MAX_PHOTOS}
+          </p>
+        </div>
+      </div>
+      {doctorLabel && (
+        <p className="mt-3 rounded-full bg-teal-100 px-3 py-1 text-xs font-medium text-teal-900">
+          {fr.app.doctorAttached.replace("{doctor}", doctorLabel)}
+        </p>
+      )}
+      {images.length > 0 && (
+        <section aria-label={fr.app.documentSection} className="mt-5 w-full">
+          <p className="mb-2 text-xs text-slate-600">{fr.app.capturePhotoHint}</p>
+          <ul className="flex gap-3 overflow-x-auto pb-2">
+            {images.map((image, index) => (
+              <li className="relative h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white" key={image.id}>
+                <Image
+                  alt={fr.app.photoOf.replace("{index}", String(index + 1))}
+                  className="object-cover"
+                  fill
+                  src={image.previewUrl}
+                  unoptimized
+                />
+                <button
+                  aria-label={fr.app.removePhoto}
+                  className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-slate-900/80 text-sm font-bold text-white"
+                  disabled={submitting}
+                  onClick={() => removePhoto(image.id)}
+                  type="button"
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {audioDraft && (
+        <p className="mt-3 w-full rounded-xl bg-indigo-50 px-3 py-2 text-sm text-indigo-900">
+          {fr.app.voiceAttached}
+        </p>
+      )}
+      <form className="mt-5 w-full" onSubmit={sendCapture}>
         <label className="sr-only" htmlFor="feedback-text">
-          {fr.app.textPlaceholder}
+          {images.length || audioDraft ? fr.app.noteForDocument : fr.app.textPlaceholder}
         </label>
         <textarea
           className="min-h-32 w-full resize-y rounded-2xl border border-slate-300 bg-white p-4 text-base leading-relaxed outline-none placeholder:text-slate-400 focus:border-teal-700 focus:ring-2 focus:ring-teal-700/20"
           id="feedback-text"
           onChange={(event) => setText(event.target.value)}
-          placeholder={fr.app.textPlaceholder}
+          placeholder={images.length || audioDraft ? fr.app.noteForDocument : fr.app.textPlaceholder}
           value={text}
         />
         <button
@@ -230,5 +386,39 @@ export function FeedbackCapture({
         {message}
       </p>
     </section>
+  );
+}
+
+async function compressImage(file: File) {
+  const bitmap = await createImageBitmap(file);
+  try {
+    let scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Contexte de compression image indisponible.");
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/jpeg", Math.max(0.35, 0.7 - attempt * 0.06)),
+      );
+      if (blob && blob.size <= MAX_COMPRESSED_IMAGE_BYTES) {
+        return new File([blob], `document-${Date.now()}.jpg`, { type: "image/jpeg" });
+      }
+      scale *= 0.8;
+    }
+  } finally {
+    bitmap.close();
+  }
+  throw new Error("La photo reste trop volumineuse après compression.");
+}
+
+function CameraIcon() {
+  return (
+    <svg aria-hidden="true" className="mb-1 h-5 w-5" fill="none" viewBox="0 0 24 24">
+      <path d="M4 7.5h3l1.5-2h7l1.5 2h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z" stroke="currentColor" strokeWidth="1.7" />
+      <circle cx="12" cy="13" r="3.3" stroke="currentColor" strokeWidth="1.7" />
+    </svg>
   );
 }

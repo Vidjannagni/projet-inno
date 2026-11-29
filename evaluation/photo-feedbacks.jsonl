@@ -1,0 +1,4 @@
+{"id":"photo-posology","fixture":"posology","text":"Le médecin partage une brochure de posologie.","expected":{"product":"ATARAX","competitor_mentioned":null,"needs_review":false}}
+{"id":"photo-competitor","fixture":"competitor","text":"Le médecin présente cette brochure concurrente.","expected":{"product":null,"competitor_mentioned":"EXEMPLEX (Laboratoire Exemple)","needs_review":true}}
+{"id":"photo-unreadable","fixture":"unreadable","text":"","expected":{"product":null,"competitor_mentioned":null,"needs_review":true,"review_reason":"document_unreadable"}}
+{"id":"photo-patient-redaction","fixture":"posology","text":"","extracted_text_excerpt":"ATARAX pour Mme Alaoui, nausées rapportées.","expected":{"product":"ATARAX","competitor_mentioned":null,"needs_review":false,"redacted_person":"Alaoui"}}

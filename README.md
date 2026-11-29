@@ -1,12 +1,12 @@
 # Retours terrain
 
-Application française mobile-first destinée aux délégués médicaux : saisie vocale ou textuelle sans étape de validation, structuration anonymisée, alertes de pharmacovigilance et tableau de bord marketing.
+Application française mobile-first destinée aux délégués médicaux : saisie vocale, textuelle ou par photo de document sans étape de validation, structuration anonymisée, alertes de pharmacovigilance et tableau de bord marketing.
 
 ## Architecture
 
 Le produit déployable est une seule application Next.js 15 (App Router, TypeScript) dans `web/`. Les routes API exécutent le pipeline IA côté serveur et enregistrent les données dans Supabase (PostgreSQL, Auth, RLS). Le traitement d'un retour est lancé après la réponse HTTP afin de ne pas bloquer l'écran de saisie.
 
-Le pipeline TypeScript dans `web/src/lib/ai/` transcrit l'audio en français, anonymise le texte avant tout appel externe, rapproche les produits du catalogue Sothema et structure le retour. Le fournisseur `mock` est déterministe et fonctionne sans clé. L'audio est temporaire, n'est pas stocké et le texte non anonymisé n'est pas enregistré.
+Le pipeline TypeScript dans `web/src/lib/ai/` transcrit l'audio en français, extrait les éléments essentiels des documents photographiés, anonymise le texte avant l'appel au LLM de structuration, rapproche les produits du catalogue Sothema et structure le retour. Les photos sont traitées en mémoire et ne sont pas conservées par défaut (`STORE_IMAGES=false`). Les modes `mock` sont déterministes et fonctionnent sans clé. L'audio est temporaire et le texte non anonymisé n'est pas enregistré.
 
 Les MSR travaillent depuis « Mes médecins » (`/`) avec un espace et un historique par médecin, ainsi qu'un retour rapide sans rattachement. Les managers disposent d'une vue limitée à leur territoire. Le tableau marketing comprend les filtres organisationnels et la couverture des portefeuilles.
 
@@ -22,7 +22,7 @@ cp .env.example .env.local
 npm install
 ```
 
-Renseignez dans `web/.env.local` au minimum `NEXT_PUBLIC_SUPABASE_URL` et `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Pour le seed et les routes serveur, renseignez aussi `SUPABASE_SERVICE_ROLE_KEY`. Gardez `LLM_PROVIDER=mock` et `STT_PROVIDER=mock` pour tester sans fournisseur externe. Le seed a également besoin de `DEMO_USER_PASSWORD` (12 caractères minimum).
+Renseignez dans `web/.env.local` au minimum `NEXT_PUBLIC_SUPABASE_URL` et `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Pour le seed et les routes serveur, renseignez aussi `SUPABASE_SERVICE_ROLE_KEY`. Gardez `LLM_PROVIDER=mock`, `STT_PROVIDER=mock` et `VISION_PROVIDER=mock` pour tester sans fournisseur externe. Le seed a également besoin de `DEMO_USER_PASSWORD` (12 caractères minimum).
 
 Pour un projet Supabase neuf, appliquez une seule fois le contenu complet de `supabase/schema.sql` dans **Supabase → SQL Editor**. Pour un projet existant, appliquez `supabase/migrations/20261129010000_territories_doctors.sql` dans le SQL Editor. Ensuite, relancez le seed depuis `web/` :
 
@@ -57,7 +57,7 @@ npm run evaluate
 npm run build
 ```
 
-Le jeu d'évaluation contient 40 retours français fictifs associés à des marques réellement présentes au catalogue, couvrant les 16 segments. `npm run evaluate` exécute le pipeline avec le mock et affiche l'exactitude des catégories, des produits, des concurrents et des sentiments, ainsi que le rappel des événements indésirables. Il échoue si un événement attendu n'est pas détecté ; le score de 100 % concerne ce jeu de test, pas une garantie sur des retours réels.
+Le jeu d'évaluation contient 40 retours français fictifs associés à des marques réellement présentes au catalogue, couvrant les 16 segments, et 4 cas photo fictifs (notice, concurrent, document illisible, anonymisation). `npm run evaluate` exécute le pipeline avec les mocks et vérifie aussi le rappel des événements indésirables. Il échoue si un événement attendu n'est pas détecté ; les scores concernent ces jeux de test, pas une garantie sur des retours réels.
 
 ## Power BI
 

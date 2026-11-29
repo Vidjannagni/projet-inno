@@ -328,6 +328,7 @@ function reviewReasonLabel(reason: string) {
     product_unmatched: fr.app.reviewReasonProductUnmatched,
     product_ambiguous: fr.app.reviewReasonProductAmbiguous,
     no_category: fr.app.reviewReasonNoCategory,
+    document_unreadable: fr.app.documentUnreadable,
   };
   return labels[reason] ?? fr.app.reviewBadge;
 }

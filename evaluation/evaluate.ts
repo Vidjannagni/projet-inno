@@ -1,6 +1,11 @@
 import { readFile } from "node:fs/promises";
-import { processFeedback, type ProcessedFeedback } from "../web/src/lib/ai/pipeline";
+import {
+  processFeedback,
+  type ProcessedFeedback,
+  type ReviewReason,
+} from "../web/src/lib/ai/pipeline";
 import type { CatalogueProduct } from "../web/src/lib/ai/product-matcher";
+import { mockVisionResult } from "../web/src/lib/ai/vision";
 
 type EvaluationCase = {
   id: string;
@@ -13,6 +18,20 @@ type EvaluationCase = {
     sentiment: "positif" | "mitigé" | "négatif";
     categories: string[];
     adverse_event: boolean;
+  };
+};
+
+type PhotoEvaluationCase = {
+  id: string;
+  fixture: "posology" | "competitor" | "unreadable";
+  text: string;
+  extracted_text_excerpt?: string;
+  expected: {
+    product: string | null;
+    competitor_mentioned: string | null;
+    needs_review: boolean;
+    review_reason?: ReviewReason;
+    redacted_person?: string;
   };
 };
 
@@ -144,6 +163,55 @@ async function main() {
       (example.expected.adverse_event && !actual.adverse_event)
     );
   });
+
+  const photoDataset = await readFile(
+    new URL("./photo-feedbacks.jsonl", import.meta.url),
+    "utf8",
+  );
+  const photoExamples = photoDataset
+    .split(/\r?\n/u)
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as PhotoEvaluationCase);
+  if (photoExamples.length < 3 || photoExamples.length > 5) {
+    throw new Error(`L'évaluation photo doit contenir 3 à 5 cas, reçu : ${photoExamples.length}.`);
+  }
+  const photoResults = await Promise.all(
+    photoExamples.map(async (example) => {
+      const extraction = { ...mockVisionResult(example.fixture) };
+      if (example.extracted_text_excerpt) {
+        extraction.extracted_text_excerpt = example.extracted_text_excerpt;
+      }
+      const actual = await processFeedback({
+        text: example.text,
+        source: "photo",
+        catalogue,
+        documentExtraction: extraction,
+      });
+      const actualProduct =
+        catalogue.find((product) => product.id === actual.product_id)?.brand ?? null;
+      const passes =
+        actualProduct === example.expected.product &&
+        actual.competitor_mentioned === example.expected.competitor_mentioned &&
+        actual.needs_review === example.expected.needs_review &&
+        (!example.expected.review_reason ||
+          actual.review_reasons.includes(example.expected.review_reason)) &&
+        (!example.expected.redacted_person ||
+          !actual.document_extraction?.extracted_text_excerpt?.includes(
+            example.expected.redacted_person,
+          ));
+      return { example, actual, passes };
+    }),
+  );
+  console.log(`Cas photo évalués : ${photoResults.length}`);
+  console.log(
+    `Cas photo conformes : ${photoResults.filter((result) => result.passes).length}/${photoResults.length}`,
+  );
+  const photoFailures = photoResults.filter((result) => !result.passes);
+  if (photoFailures.length > 0) {
+    for (const { example } of photoFailures) {
+      console.error(`Cas photo en échec : ${example.id}`);
+    }
+  }
   if (failures.length > 0) {
     console.error("\nCas en échec :");
     for (const { example, actual } of failures) {
@@ -159,8 +227,10 @@ async function main() {
   if (adverseRecall !== 1) {
     throw new Error("Le rappel des événements indésirables doit être de 100 %.");
   }
-  if (failures.length > 0) {
-    throw new Error(`${failures.length} cas d'évaluation ne correspondent pas aux attendus.`);
+  if (failures.length > 0 || photoFailures.length > 0) {
+    throw new Error(
+      `${failures.length} cas texte et ${photoFailures.length} cas photo ne correspondent pas aux attendus.`,
+    );
   }
 }
 

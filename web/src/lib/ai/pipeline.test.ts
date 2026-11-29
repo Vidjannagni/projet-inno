@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getReviewReasons, processFeedback, StructureSchema } from "./pipeline";
 import type { CatalogueProduct } from "./product-matcher";
+import { mockVisionResult } from "./vision";
 
 const catalogue: CatalogueProduct[] = [
   {
@@ -122,6 +123,73 @@ describe("processFeedback", () => {
     expect(result.product_id).toBeNull();
     expect(result.competitor_mentioned).toBe("Doliprane");
     expect(result.review_reasons).toContain("product_unmatched");
+  });
+
+  it("matches the product extracted from a posology photo", async () => {
+    const extraction = mockVisionResult("posology");
+    const result = await processFeedback({
+      text: "Le médecin a partagé cette brochure.",
+      source: "mixed",
+      catalogue: [...catalogue, {
+        id: "product-zyrtec",
+        brand: "ZYRTEC",
+        segment_id: "segment-allergologie",
+        segment: "Allergologie",
+        form_hint: "comprimé",
+      }],
+      documentExtraction: extraction,
+      doctorContext: {
+        full_name: "Dr Exemple 01",
+        specialty: "cardiologie",
+        city: "Casablanca",
+      },
+    });
+
+    expect(result.product_id).toBe("product-atarax");
+    expect(result.document_extraction?.product_name).toBe("ATARAX");
+    expect(result.raw_text_anonymized).toContain("ATARAX");
+    expect(result.doctor_specialty).toBe("cardiologie");
+  });
+
+  it("stores an unknown document product as a competitor with manufacturer", async () => {
+    const result = await processFeedback({
+      text: "Le médecin présente cette brochure concurrente.",
+      source: "photo",
+      catalogue,
+      documentExtraction: mockVisionResult("competitor"),
+    });
+
+    expect(result.product_id).toBeNull();
+    expect(result.competitor_mentioned).toBe("EXEMPLEX (Laboratoire Exemple)");
+  });
+
+  it("flags an unreadable document without blocking its feedback", async () => {
+    const result = await processFeedback({
+      text: "",
+      source: "photo",
+      catalogue,
+      documentExtraction: mockVisionResult("unreadable"),
+    });
+
+    expect(result.needs_review).toBe(true);
+    expect(result.review_reasons).toContain("document_unreadable");
+    expect(result.document_extraction?.document_type).toBe("illisible");
+  });
+
+  it("anonymizes patient identities in extracted document text before storage", async () => {
+    const extraction = mockVisionResult("posology");
+    extraction.extracted_text_excerpt = "ATARAX pour Mme Alaoui, nausées rapportées.";
+    const result = await processFeedback({
+      text: "",
+      source: "photo",
+      catalogue,
+      documentExtraction: extraction,
+    });
+
+    expect(result.document_extraction?.extracted_text_excerpt).toContain("[PERSONNE]");
+    expect(result.document_extraction?.extracted_text_excerpt).not.toContain("Alaoui");
+    expect(result.raw_text_anonymized).toContain("ATARAX");
+    expect(result.raw_text_anonymized).not.toContain("Alaoui");
   });
 });
 

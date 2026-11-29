@@ -8,6 +8,10 @@ import {
 } from "@/lib/ai/pipeline";
 import type { CatalogueProduct } from "@/lib/ai/product-matcher";
 import { transcribeAudio } from "@/lib/ai/transcribe";
+import {
+  extractDocument,
+  type VisionImage,
+} from "@/lib/ai/vision";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -16,6 +20,9 @@ export const maxDuration = 60;
 
 const MAX_REQUEST_BYTES = 4_500_000;
 const MAX_AUDIO_BYTES = 4 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 950_000;
+const MAX_IMAGES = 3;
+const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 type CatalogueQueryRow = Omit<CatalogueProduct, "segment"> & {
   therapeutic_segments: { name: string } | { name: string }[] | null;
@@ -25,17 +32,47 @@ const DoctorIdSchema = z.string().uuid();
 
 export async function POST(request: Request) {
   const contentLength = Number(request.headers.get("content-length") ?? 0);
-  if (contentLength > MAX_REQUEST_BYTES) {
-    return NextResponse.json({ error: fr.errors.audioTooLarge }, { status: 413 });
+  if (Number.isFinite(contentLength) && contentLength > MAX_REQUEST_BYTES) {
+    return NextResponse.json({ error: fr.errors.requestTooLarge }, { status: 413 });
   }
 
   const formData = await request.formData();
   const textEntry = formData.get("text");
   const audioEntry = formData.get("audio");
+  const imageEntries = formData.getAll("images");
   const durationEntry = formData.get("duration_s");
   const doctorEntry = formData.get("doctor_id");
   const audio = audioEntry instanceof File ? audioEntry : null;
+  const images = imageEntries.filter((entry): entry is File => entry instanceof File && entry.size > 0);
+  if (imageEntries.some((entry) => typeof entry === "string" && entry.length > 0)) {
+    return NextResponse.json({ error: fr.errors.imageUnsupported }, { status: 415 });
+  }
+  if (images.length > MAX_IMAGES) {
+    return NextResponse.json({ error: fr.errors.tooManyImages }, { status: 413 });
+  }
+  if (
+    images.some((image) => image.size > MAX_IMAGE_BYTES) ||
+    images.reduce((total, image) => total + image.size, 0) +
+      (audio?.size ?? 0) +
+      new TextEncoder().encode(typeof textEntry === "string" ? textEntry : "").byteLength +
+      4096 >
+      MAX_REQUEST_BYTES
+  ) {
+    return NextResponse.json({ error: fr.errors.requestTooLarge }, { status: 413 });
+  }
+  if (images.some((image) => !isAllowedImageType(image.type.toLowerCase()))) {
+    return NextResponse.json({ error: fr.errors.imageUnsupported }, { status: 415 });
+  }
   const text = typeof textEntry === "string" ? textEntry : "";
+  let storeImages = false;
+  if (images.length > 0) {
+    try {
+      storeImages = shouldStoreImages();
+    } catch (error) {
+      console.error("Configuration STORE_IMAGES invalide.", error);
+      return NextResponse.json({ error: fr.errors.generic }, { status: 500 });
+    }
+  }
   const doctorId =
     typeof doctorEntry === "string" && doctorEntry.length > 0
       ? DoctorIdSchema.safeParse(doctorEntry)
@@ -108,7 +145,7 @@ export async function POST(request: Request) {
     };
   }
 
-  const source: FeedbackSource = audio ? "voice" : "text";
+  const source = feedbackSource({ audio, images, text });
   const { data: feedback, error: insertError } = await admin
     .from("feedbacks")
     .insert({
@@ -127,10 +164,39 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: fr.errors.generic }, { status: 500 });
   }
 
+  let imagePaths: string[] = [];
+  try {
+    if (images.length > 0 && storeImages) {
+      imagePaths = await storeFeedbackImages(admin, images, user.id, feedback.id);
+    }
+  } catch (error) {
+    console.error(`Stockage privé des images du retour ${feedback.id} impossible.`, error);
+    await admin
+      .from("feedbacks")
+      .update({ processing_status: "error" })
+      .eq("id", feedback.id)
+      .eq("msr_id", user.id);
+    return NextResponse.json({ error: fr.errors.generic }, { status: 500 });
+  }
+  const visionImages: VisionImage[] = await Promise.all(
+    images.map(async (image) => {
+      const mimeType = image.type.toLowerCase();
+      if (!isAllowedImageType(mimeType)) {
+        throw new Error("Type d’image non pris en charge après validation.");
+      }
+      return {
+        mimeType,
+        base64: Buffer.from(await image.arrayBuffer()).toString("base64"),
+      };
+    }),
+  );
+
   after(async () => {
     await processAndStoreFeedback({
       admin,
       audio,
+      images: visionImages,
+      imagePaths,
       feedbackId: feedback.id,
       msrId: user.id,
       source,
@@ -146,6 +212,8 @@ export async function POST(request: Request) {
 async function processAndStoreFeedback({
   admin,
   audio,
+  images,
+  imagePaths,
   feedbackId,
   msrId,
   source,
@@ -155,6 +223,8 @@ async function processAndStoreFeedback({
 }: {
   admin: ReturnType<typeof createAdminClient>;
   audio: File | null;
+  images: VisionImage[];
+  imagePaths: string[];
   feedbackId: string;
   msrId: string;
   source: FeedbackSource;
@@ -198,23 +268,30 @@ async function processAndStoreFeedback({
       };
     });
     const transcription = audio
-      ? await transcribeAudio(
-          audio,
-          catalogue.map((product) => product.brand),
-        )
+      ? transcribeAudio(audio, catalogue.map((product) => product.brand))
       : null;
+    const [transcribed, documentExtraction] = await Promise.all([
+      transcription,
+      images.length
+        ? extractDocument(images, {
+            doctorSpecialty: doctorContext?.specialty,
+            catalogueBrands: catalogue.map((product) => product.brand),
+          })
+        : Promise.resolve(null),
+    ]);
     const result = await processFeedback({
-      text: transcription?.text ?? text,
+      text: [text, transcribed?.text].filter(Boolean).join("\n"),
       source,
       catalogue,
       transcriptDurationSeconds:
-        transcription?.durationSeconds ?? durationSeconds,
+        transcribed?.durationSeconds ?? durationSeconds,
       doctorContext: doctorContext ?? undefined,
+      documentExtraction,
     });
 
     const { error: updateError } = await admin
       .from("feedbacks")
-      .update(feedbackColumns(result))
+      .update(feedbackColumns(result, imagePaths))
       .eq("id", feedbackId)
       .eq("msr_id", msrId);
     if (updateError) {
@@ -270,7 +347,7 @@ async function processAndStoreFeedback({
   }
 }
 
-function feedbackColumns(result: ProcessedFeedback) {
+function feedbackColumns(result: ProcessedFeedback, imagePaths: string[] = []) {
   return {
     raw_text_anonymized: result.raw_text_anonymized,
     transcript_duration_s: result.transcript_duration_s,
@@ -287,5 +364,64 @@ function feedbackColumns(result: ProcessedFeedback) {
     adverse_event_excerpt: result.adverse_event_excerpt,
     confidence: result.confidence,
     needs_review: result.needs_review,
+    document_extraction: result.document_extraction,
+    document_image_paths: imagePaths,
   };
+}
+
+function feedbackSource({
+  audio,
+  images,
+  text,
+}: {
+  audio: File | null;
+  images: File[];
+  text: string;
+}): FeedbackSource {
+  const sources = Number(Boolean(audio)) + Number(images.length > 0) + Number(Boolean(text.trim()));
+  if (sources > 1) return "mixed";
+  if (audio) return "voice";
+  if (images.length) return "photo";
+  return "text";
+}
+
+function shouldStoreImages() {
+  const configured = (process.env.STORE_IMAGES ?? "false").toLowerCase();
+  if (configured !== "true" && configured !== "false") {
+    throw new Error("STORE_IMAGES doit valoir true ou false.");
+  }
+  return configured === "true";
+}
+
+async function storeFeedbackImages(
+  admin: ReturnType<typeof createAdminClient>,
+  images: File[],
+  msrId: string,
+  feedbackId: string,
+) {
+  const paths: string[] = [];
+  for (const [index, image] of images.entries()) {
+    const extension = image.type.toLowerCase().split("/")[1];
+    const path = `${msrId}/${feedbackId}/image-${index + 1}.${extension}`;
+    const { error } = await admin.storage
+      .from("feedback-images")
+      .upload(path, image, { contentType: image.type, upsert: false });
+    if (error) {
+      for (const uploadedPath of paths) {
+        const { error: removeError } = await admin.storage
+          .from("feedback-images")
+          .remove([uploadedPath]);
+        if (removeError) {
+          console.error("Nettoyage d’image partiellement importée impossible.", removeError);
+        }
+      }
+      throw new Error(`Enregistrement privé de la photo impossible: ${error.message}`);
+    }
+    paths.push(path);
+  }
+  return paths;
+}
+
+function isAllowedImageType(value: string): value is VisionImage["mimeType"] {
+  return ALLOWED_IMAGE_TYPES.has(value);
 }
