@@ -10,7 +10,7 @@ Le pipeline TypeScript dans `web/src/lib/ai/` transcrit l'audio en français, an
 
 Les MSR travaillent depuis « Mes médecins » (`/`) avec un espace et un historique par médecin, ainsi qu'un retour rapide sans rattachement. Les managers disposent d'une vue limitée à leur territoire. Le tableau marketing comprend les filtres organisationnels et la couverture des portefeuilles.
 
-Voir [l'architecture détaillée](./docs/ARCHITECTURE.md), l'[alignement CRM et l'import](./docs/CRM_ALIGNMENT.md), la [note de confidentialité](./docs/PRIVACY.md) et le [guide Vercel](./docs/DEPLOY.md).
+Voir [l'architecture détaillée](./docs/architecture.md), l'[alignement CRM et l'import](./docs/CRM_ALIGNMENT.md), la [note de confidentialité](./docs/privacy.md) et le [guide Vercel](./docs/DEPLOY.md).
 
 ## Démarrage local ou dans Codespaces
 
@@ -24,7 +24,7 @@ npm install
 
 Renseignez dans `web/.env.local` au minimum `NEXT_PUBLIC_SUPABASE_URL` et `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Pour le seed et les routes serveur, renseignez aussi `SUPABASE_SERVICE_ROLE_KEY`. Gardez `LLM_PROVIDER=mock` et `STT_PROVIDER=mock` pour tester sans fournisseur externe. Le seed a également besoin de `DEMO_USER_PASSWORD` (12 caractères minimum).
 
-Pour un projet Supabase neuf, appliquez une seule fois le contenu complet de `supabase/schema.sql` dans **Supabase → SQL Editor**. Pour un projet existant, appliquez dans l'ordre `supabase/migrations/002_territories_doctors.sql`, `003_insight_crm_scope.sql` et `004_admin_territory_assignments.sql`. Puis, depuis `web/` :
+Pour un projet Supabase neuf, appliquez une seule fois le contenu complet de `supabase/schema.sql` dans **Supabase → SQL Editor**. Pour un projet existant, appliquez `supabase/migrations/20261129010000_territories_doctors.sql` dans le SQL Editor. Ensuite, relancez le seed depuis `web/` :
 
 ```sh
 npm run seed
@@ -43,7 +43,7 @@ Les médecins de démonstration sont fictifs. L'administration permet de gérer 
 
 Le seed lit, sans le modifier, `supabase/data/sothema_products.csv` et importe ses segments, marques et présentations. Les marques sont uniques par segment, pas globalement : `COQ PARACETAMOL` existe en Pédiatrie et en Pneumologie et une mention non contextualisée doit rester à vérifier. Il n'y a pas de produit de remplacement pour l'Urologie, absente de la source. Une marque concurrente hors catalogue est conservée comme concurrent et ne doit pas être forcée vers un produit Sothema.
 
-Le rapprochement de produit est une aide à la structuration ; les scores faibles, ambiguïtés et autres motifs de doute sont signalés pour correction par marketing/manager. Voir [catalogue et anonymisation](./docs/ARCHITECTURE.md#catalogue-sothema-et-rapprochement).
+Le rapprochement de produit est une aide à la structuration ; les scores faibles, ambiguïtés et autres motifs de doute sont signalés pour correction par marketing/manager. Voir [catalogue et anonymisation](./docs/architecture.md#catalogue-sothema-et-rapprochement).
 
 ## Tests et évaluation
 

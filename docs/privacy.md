@@ -20,7 +20,7 @@ Le retour rapide sans médecin reste permis. L'identifiant médecin et le territ
 
 ## Mesures d'accès et d'exploitation
 
-- RLS est activé pour les tables métier; les politiques de portefeuille et de territoire sont définies dans `supabase/migrations/002_territories_doctors.sql`.
+- RLS est activé pour les tables métier; les politiques de portefeuille et de territoire sont définies dans `supabase/migrations/20261129010000_territories_doctors.sql`.
 - Le service-role est réservé au serveur et au seed, jamais au navigateur ou à Power BI.
 - Les corrections, affectations et changements de médecins/portefeuilles sont audités dans `audit_log`.
 - Les secrets résident dans les variables d'environnement non versionnées; ne pas commiter `.env.local`.
