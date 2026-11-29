@@ -30,7 +30,11 @@ export default async function HomePage() {
     console.error("Profil utilisateur introuvable.", profileError);
     redirect("/login");
   }
-  if (profile.role !== "msr") redirect("/dashboard");
+  if (profile.role === "admin") redirect("/admin");
+  if (profile.role === "pharmacovigilance") redirect("/alerts");
+  if (profile.role === "manager" || profile.role === "marketing") {
+    redirect("/dashboard");
+  }
 
   const { data: recentFeedback, error: feedbackError } = await supabase
     .from("feedbacks")

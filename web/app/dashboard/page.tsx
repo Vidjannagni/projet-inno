@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import Link from "next/link";
 import { fr } from "@/lib/i18n";
 import { createClient } from "@/lib/supabase/server";
 import type {
@@ -126,6 +127,12 @@ export default async function DashboardPage({
           {fr.app.dashboardTitle}
         </h1>
         <p className="mt-1 text-sm text-slate-600">{fr.app.dashboardSubtitle}</p>
+        {profile.role === "admin" && (
+          <nav className="mt-3 flex gap-4 text-sm font-medium text-teal-800">
+            <Link href="/admin">{fr.app.adminLink}</Link>
+            <Link href="/alerts">{fr.app.alertsLink}</Link>
+          </nav>
+        )}
       </header>
 
       <form
