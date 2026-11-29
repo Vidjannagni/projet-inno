@@ -1,0 +1,18 @@
+{
+  "name": "retours-terrain",
+  "dockerComposeFile": "../docker-compose.yml",
+  "service": "web",
+  "workspaceFolder": "/workspace",
+  "runServices": ["web", "ai-service"],
+  "forwardPorts": [3000, 8000],
+  "portsAttributes": {
+    "3000": {
+      "label": "Application web"
+    },
+    "8000": {
+      "label": "Service IA"
+    }
+  },
+  "remoteUser": "node",
+  "postCreateCommand": "cd web && npm install"
+}
