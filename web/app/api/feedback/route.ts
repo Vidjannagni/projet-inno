@@ -1,4 +1,5 @@
 import { after, NextResponse } from "next/server";
+import { z } from "zod";
 import { fr } from "@/lib/i18n";
 import {
   processFeedback,
@@ -20,6 +21,8 @@ type CatalogueQueryRow = Omit<CatalogueProduct, "segment"> & {
   therapeutic_segments: { name: string } | { name: string }[] | null;
 };
 
+const DoctorIdSchema = z.string().uuid();
+
 export async function POST(request: Request) {
   const contentLength = Number(request.headers.get("content-length") ?? 0);
   if (contentLength > MAX_REQUEST_BYTES) {
@@ -30,8 +33,16 @@ export async function POST(request: Request) {
   const textEntry = formData.get("text");
   const audioEntry = formData.get("audio");
   const durationEntry = formData.get("duration_s");
+  const doctorEntry = formData.get("doctor_id");
   const audio = audioEntry instanceof File ? audioEntry : null;
   const text = typeof textEntry === "string" ? textEntry : "";
+  const doctorId =
+    typeof doctorEntry === "string" && doctorEntry.length > 0
+      ? DoctorIdSchema.safeParse(doctorEntry)
+      : null;
+  if (doctorEntry !== null && doctorEntry !== "" && (!doctorId || !doctorId.success)) {
+    return NextResponse.json({ error: fr.errors.feedbackDoctor }, { status: 400 });
+  }
   const durationSeconds =
     typeof durationEntry === "string" &&
     Number.isInteger(Number(durationEntry)) &&
@@ -70,6 +81,33 @@ export async function POST(request: Request) {
   }
 
   const admin = createAdminClient();
+  let doctorContext: { id: string; full_name: string; specialty: string; city: string | null } | null =
+    null;
+  if (doctorId?.success) {
+    const { data: portfolioRow, error: portfolioError } = await admin
+      .from("msr_doctors")
+      .select("doctors!inner(id, full_name, specialty, city, is_active)")
+      .eq("msr_id", user.id)
+      .eq("doctor_id", doctorId.data)
+      .eq("doctors.is_active", true)
+      .maybeSingle();
+    if (portfolioError) {
+      console.error("Vérification du portefeuille médecin impossible.", portfolioError);
+      return NextResponse.json({ error: fr.errors.generic }, { status: 500 });
+    }
+    const relatedDoctor = portfolioRow?.doctors;
+    const doctor = Array.isArray(relatedDoctor) ? relatedDoctor[0] : relatedDoctor;
+    if (!doctor?.id) {
+      return NextResponse.json({ error: fr.errors.doctorNotInPortfolio }, { status: 403 });
+    }
+    doctorContext = {
+      id: doctor.id,
+      full_name: doctor.full_name,
+      specialty: doctor.specialty,
+      city: doctor.city,
+    };
+  }
+
   const source: FeedbackSource = audio ? "voice" : "text";
   const { data: feedback, error: insertError } = await admin
     .from("feedbacks")
@@ -78,6 +116,7 @@ export async function POST(request: Request) {
       source,
       raw_text_anonymized: "",
       region: profile.region ?? fr.app.unknownRegion,
+      doctor_id: doctorContext?.id ?? null,
       processing_status: "pending",
     })
     .select("id")
@@ -97,6 +136,7 @@ export async function POST(request: Request) {
       source,
       text,
       durationSeconds,
+      doctorContext,
     });
   });
 
@@ -111,6 +151,7 @@ async function processAndStoreFeedback({
   source,
   text,
   durationSeconds,
+  doctorContext,
 }: {
   admin: ReturnType<typeof createAdminClient>;
   audio: File | null;
@@ -119,6 +160,7 @@ async function processAndStoreFeedback({
   source: FeedbackSource;
   text: string;
   durationSeconds: number | null;
+  doctorContext: { id: string; full_name: string; specialty: string; city: string | null } | null;
 }) {
   try {
     const [
@@ -167,6 +209,7 @@ async function processAndStoreFeedback({
       catalogue,
       transcriptDurationSeconds:
         transcription?.durationSeconds ?? durationSeconds,
+      doctorContext: doctorContext ?? undefined,
     });
 
     const { error: updateError } = await admin

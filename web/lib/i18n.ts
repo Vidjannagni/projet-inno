@@ -173,6 +173,8 @@ export const fr = {
     audioUnsupported: "Cet appareil ne peut pas enregistrer au format audio requis.",
     loadRecent: "Impossible de charger vos derniers retours.",
     notAllowed: "Ce compte ne peut pas envoyer de retour terrain.",
+    feedbackDoctor: "Le médecin sélectionné est invalide.",
+    doctorNotInPortfolio: "Ce médecin ne fait pas partie de votre portefeuille actif.",
     corrections: "Impossible d’enregistrer la correction.",
     connectionError: "Impossible de charger le tableau de bord.",
     admin: "Action d’administration impossible.",

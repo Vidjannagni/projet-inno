@@ -96,6 +96,23 @@ describe("processFeedback", () => {
     expect(result.review_reasons).not.toContain("product_unmatched");
   });
 
+  it("uses the selected doctor's specialty and context instead of extracting it from text", async () => {
+    const result = await processFeedback({
+      text: "Dr Exemple 01 dit que Mme Benali apprécie ATARAX.",
+      source: "text",
+      catalogue,
+      doctorContext: {
+        full_name: "Dr Exemple 01",
+        specialty: "cardiologie",
+        city: "Casablanca",
+      },
+    });
+
+    expect(result.doctor_specialty).toBe("cardiologie");
+    expect(result.raw_text_anonymized).toContain("Dr Exemple 01");
+    expect(result.raw_text_anonymized).not.toContain("Benali");
+  });
+
   it("flags missing products only when the text clearly refers to medicine", async () => {
     const result = await processFeedback({
       text: "Le médecin cite le concurrent Doliprane comme alternative.",

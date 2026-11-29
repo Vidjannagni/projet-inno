@@ -80,13 +80,22 @@ export async function processFeedback(input: {
   transcriptDurationSeconds?: number | null;
   reviewConfidenceThreshold?: number;
   productMatchThreshold?: number;
+  doctorContext?: {
+    full_name: string;
+    specialty: string;
+    city: string | null;
+  };
 }): Promise<ProcessedFeedback> {
   const catalogueBrands = input.catalogue.map((product) => product.brand);
-  const anonymizedText = anonymizeText(input.text, catalogueBrands);
+  const anonymizedText = anonymizeText(
+    input.text,
+    catalogueBrands,
+    input.doctorContext ? [input.doctorContext.full_name] : [],
+  );
   const matching = matchProductCandidates(anonymizedText, input.catalogue);
   const candidates = matching.plausibleCandidates;
   const structured = await completeJson(
-    buildStructurePrompt(anonymizedText, candidates),
+    buildStructurePrompt(anonymizedText, candidates, input.doctorContext),
     StructureSchema,
   );
   const selectedProduct =
@@ -128,7 +137,7 @@ export async function processFeedback(input: {
       (matching.ambiguous ? matching.best?.brand ?? null : null),
     segment_id: uniqueProduct?.segment_id ?? null,
     product_match_score: matching.topCandidate?.score ?? null,
-    doctor_specialty: structured.doctor_specialty,
+    doctor_specialty: input.doctorContext?.specialty ?? structured.doctor_specialty,
     objection_or_need: structured.objection_or_need,
     competitor_mentioned: structured.competitor_mentioned,
     sentiment: structured.sentiment,
@@ -173,6 +182,7 @@ export function getReviewReasons(input: {
 export function buildStructurePrompt(
   anonymizedText: string,
   candidates: ProductCandidate[],
+  doctorContext?: { specialty: string; city: string | null },
 ) {
   const candidateData = candidates.map(({ brand, segment, form_hint, id, score }) => ({
     id,
@@ -186,6 +196,7 @@ Tu structures en français un retour anonymisé de visite médicale. N'invente a
 Le champ product doit être exactement une marque de la liste de candidats, ou null. Ne choisis jamais le nom d'un concurrent absent du catalogue.
 doctor_specialty est la spécialité du médecin et jamais son nom. competitor_mentioned contient la marque concurrente citée, même si elle n'appartient pas au catalogue.
 adverse_event_excerpt reprend seulement le passage pertinent anonymisé. confidence est une estimation honnête entre 0 et 1.
+${doctorContext ? `Le médecin est déjà identifié par l'application : spécialité « ${doctorContext.specialty} », ville « ${doctorContext.city ?? "non renseignée"} ». Cette spécialité est autoritaire : ne la déduis pas du texte et ne tente pas d'identifier le médecin. Retourne doctor_specialty = ${JSON.stringify(doctorContext.specialty)}.` : "Aucun médecin n'a été sélectionné : extrais la spécialité seulement si elle est explicitement indiquée, sans deviner."}
 Les catégories autorisées sont : ${CATEGORY_SLUGS.join(", ")}.
 Exemples :
 Retour « Le prix d'ATARAX est trop élevé. » → product ATARAX, catégorie prix, sentiment négatif.

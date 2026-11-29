@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   transcribeAudio: vi.fn(),
   callbacks: [] as (() => Promise<void>)[],
   insertedFeedback: undefined as Record<string, unknown> | undefined,
+  portfolioDoctor: null as Record<string, unknown> | null,
   updates: [] as Record<string, unknown>[],
   categories: [] as Record<string, unknown>[],
   alerts: [] as Record<string, unknown>[],
@@ -77,6 +78,14 @@ function createAdminMock() {
       if (table === "categories") {
         return { select: () => resolvedQuery([{ id: "category-id", slug: "efficacite" }]) };
       }
+      if (table === "msr_doctors") {
+        const builder = {
+          select: () => builder,
+          eq: () => builder,
+          maybeSingle: async () => ({ data: mocks.portfolioDoctor, error: null }),
+        };
+        return builder;
+      }
       if (table === "feedbacks") {
         return {
           insert: (feedback: Record<string, unknown>) => {
@@ -121,6 +130,7 @@ describe("POST /api/feedback", () => {
     vi.clearAllMocks();
     mocks.callbacks = [];
     mocks.insertedFeedback = undefined;
+    mocks.portfolioDoctor = null;
     mocks.updates = [];
     mocks.categories = [];
     mocks.alerts = [];
@@ -181,6 +191,7 @@ describe("POST /api/feedback", () => {
       source: "text",
       raw_text_anonymized: "",
       region: "Île-de-France",
+      doctor_id: null,
       processing_status: "pending",
     });
     expect(mocks.insertedFeedback).not.toHaveProperty("text");
@@ -290,6 +301,64 @@ describe("POST /api/feedback", () => {
     );
 
     expect(response.status).toBe(403);
+    expect(mocks.insertedFeedback).toBeUndefined();
+  });
+
+  it("links a portfolio doctor and passes authoritative doctor context to the pipeline", async () => {
+    mocks.portfolioDoctor = {
+      doctors: {
+        id: "20000000-0000-4000-8000-000000000001",
+        full_name: "Dr Exemple 01",
+        specialty: "cardiologie",
+        city: "Casablanca",
+        is_active: true,
+      },
+    };
+    const body = new FormData();
+    body.set("doctor_id", "20000000-0000-4000-8000-000000000001");
+    body.set("text", "Retour");
+
+    const response = await POST(
+      new Request("http://localhost/api/feedback", { method: "POST", body }),
+    );
+
+    expect(response.status).toBe(202);
+    expect(mocks.insertedFeedback).toMatchObject({
+      doctor_id: "20000000-0000-4000-8000-000000000001",
+    });
+    await mocks.callbacks[0]();
+    expect(mocks.processFeedback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        doctorContext: {
+          id: "20000000-0000-4000-8000-000000000001",
+          full_name: "Dr Exemple 01",
+          specialty: "cardiologie",
+          city: "Casablanca",
+        },
+      }),
+    );
+  });
+
+  it("rejects a doctor outside the MSR portfolio", async () => {
+    const body = new FormData();
+    body.set("doctor_id", "20000000-0000-4000-8000-000000000002");
+    body.set("text", "Retour");
+    const response = await POST(
+      new Request("http://localhost/api/feedback", { method: "POST", body }),
+    );
+
+    expect(response.status).toBe(403);
+    expect(mocks.insertedFeedback).toBeUndefined();
+  });
+
+  it("rejects malformed doctor identifiers", async () => {
+    const body = new FormData();
+    body.set("doctor_id", "not-a-uuid");
+    const response = await POST(
+      new Request("http://localhost/api/feedback", { method: "POST", body }),
+    );
+
+    expect(response.status).toBe(400);
     expect(mocks.insertedFeedback).toBeUndefined();
   });
 

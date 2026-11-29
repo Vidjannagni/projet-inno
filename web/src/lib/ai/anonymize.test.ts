@@ -30,4 +30,16 @@ describe("anonymizeText", () => {
     expect(text).toContain("ZYRTEC");
     expect(text).not.toContain("[PERSONNE]");
   });
+
+  it("preserves the selected doctor's name while anonymizing other named people", () => {
+    const text = anonymizeText(
+      "Dr Exemple 01 rapporte que Mme Benali a décrit une gêne légère.",
+      [],
+      ["Dr Exemple 01"],
+    );
+
+    expect(text).toContain("Dr Exemple 01");
+    expect(text).toContain("[PERSONNE]");
+    expect(text).not.toContain("Benali");
+  });
 });
