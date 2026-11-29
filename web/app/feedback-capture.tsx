@@ -10,8 +10,10 @@ const AUDIO_MIME_TYPE = "audio/webm;codecs=opus";
 
 export function FeedbackCapture({
   hasPendingFeedback,
+  doctorId,
 }: {
   hasPendingFeedback: boolean;
+  doctorId?: string;
 }) {
   const router = useRouter();
   const [text, setText] = useState("");
@@ -55,6 +57,7 @@ export function FeedbackCapture({
     clearText: boolean,
     initialMessage = "",
   ) {
+    if (doctorId) formData.set("doctor_id", doctorId);
     setSubmitting(true);
     setMessage(initialMessage);
     try {
@@ -151,6 +154,7 @@ export function FeedbackCapture({
         const formData = new FormData();
         formData.set("audio", audio);
         if (duration !== null) formData.set("duration_s", String(duration));
+        if (doctorId) formData.set("doctor_id", doctorId);
         void send(
           formData,
           false,

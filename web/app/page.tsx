@@ -2,14 +2,12 @@ import { redirect } from "next/navigation";
 import { fr } from "@/lib/i18n";
 import { createClient } from "@/lib/supabase/server";
 import { AppHeader } from "./app-header";
-import { FeedbackCapture } from "./feedback-capture";
+import { DoctorPortfolio, type PortfolioDoctor } from "./doctor-portfolio";
+import { MsrBottomNav } from "./msr-bottom-nav";
 
-type RecentFeedback = {
-  id: string;
-  product_label_ai: string | null;
-  objection_or_need: string | null;
-  created_at: string;
-  processing_status: "pending" | "completed" | "error" | "processing" | "failed";
+type PortfolioRow = {
+  visit_frequency_days: number | null;
+  doctor: PortfolioDoctor | PortfolioDoctor[] | null;
 };
 
 export const dynamic = "force-dynamic";
@@ -34,76 +32,70 @@ export default async function HomePage() {
   }
   if (profile.role === "admin") redirect("/admin");
   if (profile.role === "pharmacovigilance") redirect("/alerts");
-  if (profile.role === "manager" || profile.role === "marketing") {
+  if (profile.role === "marketing") {
     redirect("/dashboard");
   }
 
-  const { data: recentFeedback, error: feedbackError } = await supabase
-    .from("feedbacks")
-    .select("id, product_label_ai, objection_or_need, created_at, processing_status")
-    .eq("msr_id", user.id)
-    .order("created_at", { ascending: false })
-    .limit(3);
+  if (profile.role === "manager") {
+    redirect("/manager");
+  }
 
-  if (feedbackError) {
-    console.error("Chargement des derniers retours impossible.", feedbackError);
+  const { data: portfolioRows, error: portfolioError } = await supabase
+    .from("msr_doctors")
+    .select("visit_frequency_days, doctor:doctors!inner(id, full_name, specialty, city, priority, is_active)")
+    .eq("msr_id", user.id)
+    .eq("doctor.is_active", true);
+  if (portfolioError) {
+    console.error("Chargement du portefeuille médecins impossible.", portfolioError);
     throw new Error(fr.errors.loadRecent);
   }
 
-  return (
-    <main className="mx-auto flex min-h-screen w-full max-w-xl flex-col px-5 pb-10 pt-8 sm:justify-center sm:py-12">
-      <AppHeader />
-      <h1 className="mb-7 text-center text-xl font-semibold text-slate-800">
-        {fr.app.homeTitle}
-      </h1>
-      <FeedbackCapture
-        hasPendingFeedback={(recentFeedback ?? []).some(
-          (feedback) => feedback.processing_status === "pending",
-        )}
-      />
-      <section aria-label={fr.app.recentTitle} className="mt-8">
-        <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-          {fr.app.recentTitle}
-        </h2>
-        <RecentFeedbackList feedbacks={recentFeedback ?? []} />
-      </section>
-    </main>
-  );
-}
-
-function RecentFeedbackList({ feedbacks }: { feedbacks: RecentFeedback[] }) {
-  if (feedbacks.length === 0) {
-    return <p className="mt-3 text-sm text-slate-500">{fr.app.emptyRecent}</p>;
+  const doctors: PortfolioDoctor[] = [];
+  for (const row of (portfolioRows ?? []) as unknown as PortfolioRow[]) {
+    const doctor = Array.isArray(row.doctor) ? row.doctor[0] : row.doctor;
+    if (doctor) {
+      doctors.push({
+        ...doctor,
+        visit_frequency_days: row.visit_frequency_days,
+        last_feedback_at: null,
+      });
+    }
   }
+  const doctorIds = doctors.map((doctor) => doctor.id);
+  const { data: feedbackRows, error: feedbackError } = doctorIds.length
+    ? await supabase
+        .from("feedbacks")
+        .select("doctor_id, created_at")
+        .eq("msr_id", user.id)
+        .in("doctor_id", doctorIds)
+        .order("created_at", { ascending: false })
+    : { data: [], error: null };
+  if (feedbackError) {
+    console.error("Chargement des derniers retours médecins impossible.", feedbackError);
+    throw new Error(fr.errors.loadRecent);
+  }
+  const lastFeedbackByDoctor = new Map<string, string>();
+  for (const feedback of feedbackRows ?? []) {
+    if (feedback.doctor_id && !lastFeedbackByDoctor.has(feedback.doctor_id)) {
+      lastFeedbackByDoctor.set(feedback.doctor_id, feedback.created_at);
+    }
+  }
+  const portfolio = doctors.map((doctor) => ({
+    ...doctor,
+    last_feedback_at: lastFeedbackByDoctor.get(doctor.id) ?? null,
+  }));
 
   return (
-    <ul className="mt-3 divide-y divide-slate-200">
-      {feedbacks.map((feedback) => (
-        <li className="py-3" key={feedback.id}>
-          <p className="text-sm font-medium text-slate-800">
-            {feedback.product_label_ai ?? fr.app.unidentifiedProduct}
-          </p>
-          <p className="mt-1 line-clamp-2 text-sm text-slate-600">
-            {feedback.objection_or_need ?? fr.app.noSummary}
-          </p>
-          <p className="mt-1 text-xs font-medium text-slate-500">
-            {feedback.processing_status === "completed"
-              ? fr.app.feedbackCompleted
-              : feedback.processing_status === "error" || feedback.processing_status === "failed"
-                ? fr.app.feedbackError
-                : fr.app.feedbackPending}
-          </p>
-          <time
-            className="mt-1 block text-xs text-slate-400"
-            dateTime={feedback.created_at}
-          >
-            {new Date(feedback.created_at).toLocaleDateString("fr-FR", {
-              day: "numeric",
-              month: "short",
-            })}
-          </time>
-        </li>
-      ))}
-    </ul>
+    <main className="mx-auto min-h-screen w-full max-w-3xl px-4 pb-28 pt-5 sm:px-6 sm:pt-8">
+      <AppHeader />
+      <header className="mb-5">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+          {fr.app.doctorsTitle}
+        </h1>
+        <p className="mt-1 text-sm text-slate-600">{fr.app.doctorsSubtitle}</p>
+      </header>
+      <DoctorPortfolio doctors={portfolio} />
+      <MsrBottomNav />
+    </main>
   );
 }
