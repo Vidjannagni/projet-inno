@@ -1,0 +1,317 @@
+import { createHash, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+
+const baseUrl =
+  process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
+const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const demoPassword = process.env.DEMO_USER_PASSWORD;
+
+if (!baseUrl || !serviceKey || !demoPassword) {
+  throw new Error(
+    "Définissez NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY et DEMO_USER_PASSWORD avant le seed.",
+  );
+}
+
+const headers = {
+  apikey: serviceKey,
+  Authorization: `Bearer ${serviceKey}`,
+  "Content-Type": "application/json",
+};
+
+async function request(path, options = {}) {
+  const response = await fetch(`${baseUrl.replace(/\/$/, "")}${path}`, {
+    ...options,
+    headers: { ...headers, ...options.headers },
+  });
+  if (!response.ok) {
+    throw new Error(`${options.method ?? "GET"} ${path}: ${await response.text()}`);
+  }
+  if (response.status === 204) return null;
+  return response.json();
+}
+
+async function upsert(table, rows, conflict) {
+  if (rows.length === 0) return;
+  await request(`/rest/v1/${table}?on_conflict=${encodeURIComponent(conflict)}`, {
+    method: "POST",
+    headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+    body: JSON.stringify(rows),
+  });
+}
+
+function stableId(key) {
+  const hex = createHash("sha256").update(key).digest("hex").slice(0, 32);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20)}`;
+}
+
+function parseCsv(source) {
+  source = source.replace(/^\uFEFF/, "");
+  const rows = [];
+  let row = [];
+  let field = "";
+  let quoted = false;
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index];
+    if (quoted) {
+      if (character === '"' && source[index + 1] === '"') {
+        field += '"';
+        index += 1;
+      } else if (character === '"') {
+        quoted = false;
+      } else {
+        field += character;
+      }
+    } else if (character === '"') {
+      quoted = true;
+    } else if (character === ",") {
+      row.push(field);
+      field = "";
+    } else if (character === "\n" || character === "\r") {
+      if (character === "\r" && source[index + 1] === "\n") index += 1;
+      row.push(field);
+      if (row.some((cell) => cell !== "")) rows.push(row);
+      row = [];
+      field = "";
+    } else {
+      field += character;
+    }
+  }
+  if (quoted) throw new Error("Le CSV catalogue contient un champ entre guillemets non fermé.");
+  if (field !== "" || row.length > 0) {
+    row.push(field);
+    if (row.some((cell) => cell !== "")) rows.push(row);
+  }
+  const [header, ...records] = rows;
+  if (header?.join(",") !== "segment,brand,form_hint,presentations") {
+    throw new Error("En-tête CSV Sothema inattendu.");
+  }
+  return records.map((record, index) => {
+    if (record.length !== header.length || record.some((value) => !value.trim())) {
+      throw new Error(`Ligne CSV invalide : ${index + 2}.`);
+    }
+    return {
+      segment: record[0].trim(),
+      brand: record[1].trim().toUpperCase(),
+      form_hint: record[2].trim(),
+      presentations: record[3].split(" | ").map((item) => item.trim()).filter(Boolean),
+    };
+  });
+}
+
+const roles = [
+  {
+    email: "msr.demo@example.test",
+    full_name: "Camille Martin",
+    role: "msr",
+    region: "Île-de-France",
+    manager_email: "manager.demo@example.test",
+  },
+  {
+    email: "manager.demo@example.test",
+    full_name: "Alex Bernard",
+    role: "manager",
+    region: "Île-de-France",
+  },
+  {
+    email: "marketing.demo@example.test",
+    full_name: "Louise Petit",
+    role: "marketing",
+    region: "National",
+  },
+  {
+    email: "pharmacovigilance.demo@example.test",
+    full_name: "Nora Robert",
+    role: "pharmacovigilance",
+    region: "National",
+  },
+  {
+    email: "admin.demo@example.test",
+    full_name: "Équipe administration",
+    role: "admin",
+    region: "National",
+  },
+];
+
+const categoryRows = [
+  ["prix", "Prix"],
+  ["efficacite", "Efficacité"],
+  ["tolerance_securite", "Tolérance et sécurité"],
+  ["concurrence", "Concurrence"],
+  ["demande_information", "Demande d’information"],
+  ["disponibilite_logistique", "Disponibilité et logistique"],
+  ["autre", "Autre"],
+].map(([slug, label_fr], index) => ({
+  id: `30000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+  slug,
+  label_fr,
+  active: true,
+}));
+
+const demoEntries = [
+  ["Allergologie", "ATARAX", "Le médecin demande le prix d’ATARAX pour les patients qui ne disposent pas d’une complémentaire.", "prix", "mitigé"],
+  ["Allergologie", "ZYRTEC", "Le médecin rapporte un soulagement satisfaisant avec ZYRTEC chez plusieurs patients.", "efficacite", "positif"],
+  ["Antibiotique", "ALFATIL", "Le médecin souhaite une fiche sur les modalités de prise d’ALFATIL.", "demande_information", "mitigé"],
+  ["Antibiotique", "AZILIDE", "Une patiente a signalé une éruption cutanée après AZILIDE.", "tolerance_securite", "négatif"],
+  ["Cancérologie", "ALKERAN", "Le médecin demande des informations complémentaires sur la présentation d’ALKERAN.", "demande_information", "mitigé"],
+  ["Cancérologie", "GEMZAR", "Le médecin rapporte une nausée après l’administration de GEMZAR.", "tolerance_securite", "négatif"],
+  ["Cardiologie", "FENOGAL", "Le médecin juge le coût de FENOGAL élevé pour certains patients.", "prix", "négatif"],
+  ["Cardiologie", "ZANIDIP", "Le médecin observe une amélioration avec ZANIDIP et souhaite poursuivre le suivi.", "efficacite", "positif"],
+  ["Dentaire", "SIGNAL", "Le médecin demande si SIGNAL existe dans un autre format de présentation.", "demande_information", "mitigé"],
+  ["Dentaire", "SIGNAL", "Le praticien indique que le prix de SIGNAL est un frein pour certains patients.", "prix", "négatif"],
+  ["Dermatologie", "CLOBEX", "La dermatologue signale une démangeaison persistante après l’utilisation de CLOBEX.", "tolerance_securite", "négatif"],
+  ["Dermatologie", "DIFFERINE", "La dermatologue trouve les résultats de DIFFERINE satisfaisants.", "efficacite", "positif"],
+  ["Endocrinologie", "HUMALOG", "Le médecin souhaite une information sur la conservation de HUMALOG.", "demande_information", "mitigé"],
+  ["Endocrinologie", "MINIRIN", "Le médecin mentionne un vertige après le début du traitement par MINIRIN.", "tolerance_securite", "négatif"],
+  ["Gastro-entérologie", "PENTASA", "Le médecin compare PENTASA à un concurrent et souhaite recevoir les données comparatives.", "concurrence", "mitigé"],
+  ["Gastro-entérologie", "LAEVOLAC", "Le médecin rapporte une bonne tolérance de LAEVOLAC.", "tolerance_securite", "positif"],
+  ["Gynécologie", "MENOPUR", "Le médecin souhaite une documentation sur la présentation de MENOPUR.", "demande_information", "mitigé"],
+  ["Gynécologie", "NORLEVO", "Le médecin demande si NORLEVO est disponible dans les pharmacies du secteur.", "disponibilite_logistique", "mitigé"],
+  ["Ophtalmologie", "AZARGA10", "L’ophtalmologue rapporte une amélioration avec AZARGA10.", "efficacite", "positif"],
+  ["Ophtalmologie", "TOBREX", "Un patient a présenté une allergie après la prise de TOBREX.", "tolerance_securite", "négatif"],
+  ["ORL", "AGYRAX", "Le médecin cite une spécialité concurrente et souhaite comparer son prix avec AGYRAX.", "concurrence", "mitigé"],
+  ["ORL", "RHINOFLUIMUCIL", "Le médecin signale une rupture ponctuelle de RHINOFLUIMUCIL.", "disponibilite_logistique", "négatif"],
+  ["Pédiatrie", "COQ PARACETAMOL", "Le pédiatre demande une information sur la présentation de COQ PARACETAMOL.", "demande_information", "mitigé"],
+  ["Pédiatrie", "NOVALAC", "Le médecin rapporte une bonne acceptation de NOVALAC par les familles.", "efficacite", "positif"],
+  ["Pneumologie", "COQ PARACETAMOL", "Le pneumologue demande le prix de COQ PARACETAMOL.", "prix", "mitigé"],
+  ["Pneumologie", "XANTHIUM", "Le médecin signale une gêne respiratoire inhabituelle après XANTHIUM.", "tolerance_securite", "négatif"],
+  ["Réanimation", "MORPHINE", "Le médecin demande des précisions sur les présentations de MORPHINE.", "demande_information", "mitigé"],
+  ["Réanimation", "GLUCOSE SOFLEX", "Le médecin rapporte une bonne disponibilité de GLUCOSE SOFLEX.", "disponibilite_logistique", "positif"],
+  ["Rhumatologie", "ISOLONE", "Le rhumatologue rapporte une intolérance après la prise d’ISOLONE.", "tolerance_securite", "négatif"],
+  ["Rhumatologie", "PROLIA", "Le médecin souhaite comparer PROLIA à un concurrent cité au cabinet.", "concurrence", "mitigé"],
+  ["Système nerveux central (SNC)", "CYMBALTA", "Le médecin rapporte une nausée légère après le début de CYMBALTA.", "tolerance_securite", "négatif"],
+  ["Système nerveux central (SNC)", "NOOTROPYL", "Le médecin apprécie le profil de NOOTROPYL et souhaite poursuivre l’évaluation.", "efficacite", "positif"],
+];
+
+const csvPath = fileURLToPath(new URL("./data/sothema_products.csv", import.meta.url));
+const catalogue = parseCsv(await readFile(csvPath, "utf8"));
+const catalogueKeys = new Set(catalogue.map(({ segment, brand }) => `${segment}\0${brand}`));
+for (const [segment, brand] of demoEntries) {
+  if (!catalogueKeys.has(`${segment}\0${brand}`)) {
+    throw new Error(`Le retour de démonstration utilise un produit absent du catalogue : ${segment}/${brand}.`);
+  }
+}
+
+const segments = [...new Set(catalogue.map(({ segment }) => segment))];
+const segmentIds = new Map(segments.map((name) => [name, stableId(`segment:${name}`)]));
+const productIds = new Map(
+  catalogue.map(({ segment, brand }) => [
+    `${segment}\0${brand}`,
+    stableId(`product:${segment}\0${brand}`),
+  ]),
+);
+
+const authResponse = await request("/auth/v1/admin/users?page=1&per_page=1000");
+const authUsers = authResponse.users ?? [];
+const usersWithIds = [];
+for (const user of roles) {
+  const existing = authUsers.find(
+    (candidate) => candidate.email?.toLowerCase() === user.email.toLowerCase(),
+  );
+  const created = existing
+    ? { id: existing.id }
+    : await request("/auth/v1/admin/users", {
+        method: "POST",
+        body: JSON.stringify({
+          email: user.email,
+          password: demoPassword,
+          email_confirm: true,
+          user_metadata: { full_name: user.full_name },
+        }),
+      });
+  if (!created.id) throw new Error(`L’identifiant Auth manque pour ${user.email}.`);
+  usersWithIds.push({ ...user, id: created.id });
+}
+
+const userIdsByEmail = new Map(usersWithIds.map((user) => [user.email, user.id]));
+await upsert(
+  "profiles",
+  usersWithIds.map(({ id, full_name, role, region, manager_email = null }) => ({
+    id,
+    full_name,
+    role,
+    region,
+    manager_id: manager_email ? userIdsByEmail.get(manager_email) : null,
+  })),
+  "id",
+);
+await upsert(
+  "therapeutic_segments",
+  segments.map((name) => ({
+    id: segmentIds.get(name),
+    name,
+    active: true,
+  })),
+  "id",
+);
+await upsert(
+  "products",
+  catalogue.map(({ segment, brand, form_hint, presentations }) => ({
+    id: productIds.get(`${segment}\0${brand}`),
+    name: brand,
+    brand,
+    segment_id: segmentIds.get(segment),
+    form_hint,
+    presentations,
+    active: true,
+  })),
+  "segment_id,brand",
+);
+await request("/rest/v1/products?segment_id=is.null", {
+  method: "PATCH",
+  headers: { Prefer: "return=minimal" },
+  body: JSON.stringify({ active: false }),
+});
+await upsert("categories", categoryRows, "slug");
+
+const categoryIds = new Map(categoryRows.map(({ slug, id }) => [slug, id]));
+const feedbacks = demoEntries.map(([segment, brand, text, category, sentiment], index) => ({
+  id:
+    index < 30
+      ? `40000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`
+      : stableId(`demo-feedback:${index + 1}`),
+  msr_id: usersWithIds[0].id,
+  created_at: new Date(Date.now() - index * 86_400_000).toISOString(),
+  source: "text",
+  raw_text_anonymized: text,
+  product_id: productIds.get(`${segment}\0${brand}`),
+  product_label_ai: brand,
+  segment_id: segmentIds.get(segment),
+  product_match_score: 1,
+  review_reasons: [],
+  doctor_specialty: segment,
+  objection_or_need: text,
+  competitor_mentioned: null,
+  sentiment,
+  adverse_event: category === "tolerance_securite",
+  adverse_event_excerpt: category === "tolerance_securite" ? text : null,
+  confidence: 0.9,
+  needs_review: false,
+  region: roles[0].region,
+  processing_status: "completed",
+}));
+await upsert("feedbacks", feedbacks, "id");
+await upsert(
+  "feedback_categories",
+  feedbacks.map((feedback, index) => ({
+    feedback_id: feedback.id,
+    category_id: categoryIds.get(demoEntries[index][3]),
+  })),
+  "feedback_id,category_id",
+);
+await upsert(
+  "alerts",
+  feedbacks
+    .filter((feedback) => feedback.adverse_event)
+    .map((feedback) => ({
+      id: stableId(`demo-alert:${feedback.id}`),
+      feedback_id: feedback.id,
+      type: "adverse_event",
+      status: "open",
+    })),
+  "feedback_id",
+);
+
+console.log(
+  `Seed terminé : ${usersWithIds.length} comptes, ${segments.length} segments, ${catalogue.length} produits, ${feedbacks.length} retours.`,
+);
