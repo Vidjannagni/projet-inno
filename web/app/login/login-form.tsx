@@ -1,12 +1,10 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
 import { fr } from "@/lib/i18n";
 import { createClient } from "@/lib/supabase/browser";
 
 export function LoginForm() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -27,8 +25,7 @@ export function LoginForm() {
         setError(fr.errors.login);
         return;
       }
-      router.replace("/");
-      router.refresh();
+      window.location.replace("/");
     } catch (loginError) {
       console.error("Échec de connexion.", loginError);
       setError(fr.errors.login);
