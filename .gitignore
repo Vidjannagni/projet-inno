@@ -227,6 +227,8 @@ supabase/.temp/
 # The Python template ignores any directory named lib; retain the web helpers.
 !web/lib/
 !web/lib/**
+!web/src/lib/
+!web/src/lib/**
 
 # Marimo
 marimo/_static/
