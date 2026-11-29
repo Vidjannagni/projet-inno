@@ -1,9 +1,19 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { fr } from "@/lib/i18n";
 
-export function FeedbackCapture() {
+const MAX_RECORDING_SECONDS = 90;
+const MAX_AUDIO_BYTES = 4 * 1024 * 1024;
+const AUDIO_MIME_TYPE = "audio/webm;codecs=opus";
+
+export function FeedbackCapture({
+  hasPendingFeedback,
+}: {
+  hasPendingFeedback: boolean;
+}) {
+  const router = useRouter();
   const [text, setText] = useState("");
   const [recording, setRecording] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -12,9 +22,16 @@ export function FeedbackCapture() {
   const audioChunks = useRef<Blob[]>([]);
   const stream = useRef<MediaStream | null>(null);
   const starting = useRef(false);
+  const recordingTimeout = useRef<number | null>(null);
+  const maxDurationReached = useRef(false);
+  const recordingStartedAt = useRef<number | null>(null);
+  const recordingFailed = useRef(false);
 
   useEffect(
     () => () => {
+      if (recordingTimeout.current !== null) {
+        window.clearTimeout(recordingTimeout.current);
+      }
       if (recorder.current?.state === "recording") recorder.current.stop();
       stream.current?.getTracks().forEach((track) => track.stop());
     },
@@ -27,9 +44,19 @@ export function FeedbackCapture() {
     return () => window.clearTimeout(timeout);
   }, [message]);
 
-  async function send(formData: FormData, clearText: boolean) {
+  useEffect(() => {
+    if (!hasPendingFeedback) return;
+    const interval = window.setInterval(() => router.refresh(), 2500);
+    return () => window.clearInterval(interval);
+  }, [hasPendingFeedback, router]);
+
+  async function send(
+    formData: FormData,
+    clearText: boolean,
+    initialMessage = "",
+  ) {
     setSubmitting(true);
-    setMessage("");
+    setMessage(initialMessage);
     try {
       const response = await fetch("/api/feedback", {
         method: "POST",
@@ -43,6 +70,7 @@ export function FeedbackCapture() {
 
       if (clearText) setText("");
       setMessage(fr.app.sent);
+      router.refresh();
     } catch (error) {
       console.error("Envoi du retour impossible.", error);
       setMessage(fr.errors.generic);
@@ -69,48 +97,79 @@ export function FeedbackCapture() {
     try {
       const currentStream = await navigator.mediaDevices.getUserMedia({ audio: true });
       stream.current = currentStream;
-      const preferredType = [
-        "audio/webm;codecs=opus",
-        "audio/mp4",
-        "audio/webm",
-      ].find((type) => MediaRecorder.isTypeSupported(type));
-      const mediaRecorder = new MediaRecorder(
-        currentStream,
-        preferredType ? { mimeType: preferredType } : undefined,
-      );
+      if (!MediaRecorder.isTypeSupported(AUDIO_MIME_TYPE)) {
+        currentStream.getTracks().forEach((track) => track.stop());
+        stream.current = null;
+        setMessage(fr.errors.audioUnsupported);
+        return;
+      }
+      maxDurationReached.current = false;
+      recordingFailed.current = false;
+      const mediaRecorder = new MediaRecorder(currentStream, {
+        mimeType: AUDIO_MIME_TYPE,
+        audioBitsPerSecond: 32_000,
+      });
       audioChunks.current = [];
       mediaRecorder.ondataavailable = (event) => {
         if (event.data.size > 0) audioChunks.current.push(event.data);
       };
       mediaRecorder.onerror = (event) => {
         console.error("Erreur pendant l’enregistrement.", event);
+        recordingFailed.current = true;
         setMessage(fr.errors.microphone);
         setRecording(false);
+        if (recordingTimeout.current !== null) {
+          window.clearTimeout(recordingTimeout.current);
+          recordingTimeout.current = null;
+        }
         stream.current?.getTracks().forEach((track) => track.stop());
       };
       mediaRecorder.onstop = () => {
+        if (recordingTimeout.current !== null) {
+          window.clearTimeout(recordingTimeout.current);
+          recordingTimeout.current = null;
+        }
         stream.current?.getTracks().forEach((track) => track.stop());
         stream.current = null;
         recorder.current = null;
         setRecording(false);
-        const audio = new File(
-          audioChunks.current,
-          preferredType?.includes("mp4") ? "retour.mp4" : "retour.webm",
-          { type: mediaRecorder.mimeType || preferredType || "audio/webm" },
-        );
-        if (audio.size === 0) {
-          setMessage(fr.errors.empty);
+        const duration = recordingStartedAt.current === null
+          ? null
+          : Math.min(
+              MAX_RECORDING_SECONDS,
+              Math.round((Date.now() - recordingStartedAt.current) / 1000),
+            );
+        recordingStartedAt.current = null;
+        if (recordingFailed.current) return;
+        const audio = new File(audioChunks.current, "retour.webm", {
+          type: AUDIO_MIME_TYPE,
+        });
+        if (audio.size > MAX_AUDIO_BYTES) {
+          setMessage(fr.errors.audioTooLarge);
           return;
         }
         const formData = new FormData();
         formData.set("audio", audio);
-        void send(formData, false);
+        if (duration !== null) formData.set("duration_s", String(duration));
+        void send(
+          formData,
+          false,
+          maxDurationReached.current ? fr.app.recordingLimitReached : "",
+        );
       };
 
       recorder.current = mediaRecorder;
       mediaRecorder.start();
+      recordingStartedAt.current = Date.now();
       setMessage("");
       setRecording(true);
+      recordingTimeout.current = window.setTimeout(() => {
+        if (recorder.current?.state === "recording") {
+          maxDurationReached.current = true;
+          setMessage(fr.app.recordingLimitReached);
+          recorder.current.stop();
+        }
+      }, MAX_RECORDING_SECONDS * 1000);
     } catch (error) {
       stream.current?.getTracks().forEach((track) => track.stop());
       stream.current = null;

@@ -64,7 +64,7 @@ async function requestProvider(provider: Exclude<Provider, "mock">, prompt: stri
         max_tokens: 2048,
         messages: [{ role: "user", content: prompt }],
       }),
-      signal: AbortSignal.timeout(45_000),
+      signal: AbortSignal.timeout(25_000),
     });
     if (!response.ok) throw new Error(`Anthropic a répondu avec le statut ${response.status}.`);
     const data: unknown = await response.json();
@@ -89,7 +89,7 @@ async function requestProvider(provider: Exclude<Provider, "mock">, prompt: stri
       response_format: { type: "json_object" },
       temperature: 0,
     }),
-    signal: AbortSignal.timeout(45_000),
+    signal: AbortSignal.timeout(25_000),
   });
   if (!response.ok) throw new Error(`${provider} a répondu avec le statut ${response.status}.`);
   const data: unknown = await response.json();

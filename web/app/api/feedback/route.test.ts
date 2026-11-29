@@ -4,8 +4,13 @@ const mocks = vi.hoisted(() => ({
   after: vi.fn(),
   getUser: vi.fn(),
   profileSingle: vi.fn(),
-  feedbackSingle: vi.fn(),
+  processFeedback: vi.fn(),
+  transcribeAudio: vi.fn(),
+  callbacks: [] as (() => Promise<void>)[],
   insertedFeedback: undefined as Record<string, unknown> | undefined,
+  updates: [] as Record<string, unknown>[],
+  categories: [] as Record<string, unknown>[],
+  alerts: [] as Record<string, unknown>[],
 }));
 
 vi.mock("next/server", async (importOriginal) => {
@@ -25,24 +30,103 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({
-    from: () => ({
-      insert: (feedback: Record<string, unknown>) => {
-        mocks.insertedFeedback = feedback;
-        return {
-          select: () => ({ single: mocks.feedbackSingle }),
-        };
-      },
-    }),
-  }),
+  createAdminClient: () => createAdminMock(),
+}));
+
+vi.mock("@/lib/ai/pipeline", () => ({
+  processFeedback: mocks.processFeedback,
+}));
+
+vi.mock("@/lib/ai/transcribe", () => ({
+  transcribeAudio: mocks.transcribeAudio,
 }));
 
 import { POST } from "./route";
 
+const feedbackId = "40000000-0000-4000-8000-000000000001";
+
+function resolvedQuery(data: unknown = null) {
+  const result = { data, error: null };
+  const builder = {
+    select: () => builder,
+    eq: () => builder,
+    then: (resolve: (value: typeof result) => unknown, reject: (error: unknown) => unknown) =>
+      Promise.resolve(result).then(resolve, reject),
+  };
+  return builder;
+}
+
+function createAdminMock() {
+  return {
+    from: (table: string) => {
+      if (table === "products") {
+        return {
+          select: () =>
+            resolvedQuery([
+              {
+                id: "product-id",
+                brand: "ZYRTEC",
+                segment_id: "segment-id",
+                form_hint: "comprimé",
+                presentations: [],
+                therapeutic_segments: { name: "Allergologie" },
+              },
+            ]),
+        };
+      }
+      if (table === "categories") {
+        return { select: () => resolvedQuery([{ id: "category-id", slug: "efficacite" }]) };
+      }
+      if (table === "feedbacks") {
+        return {
+          insert: (feedback: Record<string, unknown>) => {
+            mocks.insertedFeedback = feedback;
+            return {
+              select: () => ({
+                single: async () => ({ data: { id: feedbackId }, error: null }),
+              }),
+            };
+          },
+          update: (values: Record<string, unknown>) => {
+            mocks.updates.push(values);
+            return resolvedQuery();
+          },
+        };
+      }
+      if (table === "feedback_categories") {
+        return {
+          insert: (rows: Record<string, unknown>[]) => {
+            mocks.categories.push(...rows);
+            return resolvedQuery();
+          },
+          delete: () => resolvedQuery(),
+        };
+      }
+      if (table === "alerts") {
+        return {
+          insert: (alert: Record<string, unknown>) => {
+            mocks.alerts.push(alert);
+            return resolvedQuery();
+          },
+          delete: () => resolvedQuery(),
+        };
+      }
+      throw new Error(`Unexpected table: ${table}`);
+    },
+  };
+}
+
 describe("POST /api/feedback", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.callbacks = [];
     mocks.insertedFeedback = undefined;
+    mocks.updates = [];
+    mocks.categories = [];
+    mocks.alerts = [];
+    mocks.after.mockImplementation((callback: () => Promise<void>) => {
+      mocks.callbacks.push(callback);
+    });
     mocks.getUser.mockResolvedValue({
       data: { user: { id: "10000000-0000-4000-8000-000000000001" } },
       error: null,
@@ -55,13 +139,32 @@ describe("POST /api/feedback", () => {
       },
       error: null,
     });
-    mocks.feedbackSingle.mockResolvedValue({
-      data: { id: "40000000-0000-4000-8000-000000000001" },
-      error: null,
+    mocks.processFeedback.mockResolvedValue({
+      source: "text",
+      raw_text_anonymized: "Le médecin apprécie ZYRTEC.",
+      transcript_duration_s: null,
+      product_id: "product-id",
+      product_label_ai: "ZYRTEC",
+      segment_id: "segment-id",
+      product_match_score: 1,
+      review_reasons: [],
+      doctor_specialty: "allergologie",
+      objection_or_need: "Amélioration rapportée",
+      competitor_mentioned: null,
+      sentiment: "positif",
+      categories: ["efficacite"],
+      adverse_event: false,
+      adverse_event_excerpt: null,
+      confidence: 0.95,
+      needs_review: false,
+    });
+    mocks.transcribeAudio.mockResolvedValue({
+      text: "Le médecin rapporte une amélioration.",
+      durationSeconds: 30,
     });
   });
 
-  it("creates an empty processing record and responds before AI processing", async () => {
+  it("creates a pending row and responds before AI processing", async () => {
     const body = new FormData();
     body.set("text", "Le patient signale une réaction inattendue.");
 
@@ -78,10 +181,93 @@ describe("POST /api/feedback", () => {
       source: "text",
       raw_text_anonymized: "",
       region: "Île-de-France",
-      processing_status: "processing",
+      processing_status: "pending",
     });
     expect(mocks.insertedFeedback).not.toHaveProperty("text");
     expect(mocks.after).toHaveBeenCalledOnce();
+    expect(mocks.processFeedback).not.toHaveBeenCalled();
+
+    await mocks.callbacks[0]();
+
+    expect(mocks.processFeedback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: "Le patient signale une réaction inattendue.",
+        source: "text",
+        catalogue: [expect.objectContaining({ brand: "ZYRTEC", segment: "Allergologie" })],
+      }),
+    );
+    expect(mocks.updates).toContainEqual(
+      expect.objectContaining({ raw_text_anonymized: "Le médecin apprécie ZYRTEC." }),
+    );
+    expect(mocks.updates.at(-1)).toEqual({ processing_status: "completed" });
+    expect(mocks.categories).toEqual([
+      { feedback_id: feedbackId, category_id: "category-id" },
+    ]);
+  });
+
+  it("accepts an empty submission without a validation step", async () => {
+    const response = await POST(
+      new Request("http://localhost/api/feedback", {
+        method: "POST",
+        body: new FormData(),
+      }),
+    );
+
+    expect(response.status).toBe(202);
+    expect(mocks.insertedFeedback).toMatchObject({
+      source: "text",
+      processing_status: "pending",
+    });
+  });
+
+  it("transcribes voice notes and creates a pharmacovigilance alert", async () => {
+    mocks.processFeedback.mockResolvedValue({
+      source: "voice",
+      raw_text_anonymized: "Le patient rapporte une allergie.",
+      transcript_duration_s: null,
+      product_id: null,
+      product_label_ai: null,
+      segment_id: null,
+      product_match_score: null,
+      review_reasons: ["product_unmatched"],
+      doctor_specialty: null,
+      objection_or_need: "Allergie rapportée",
+      competitor_mentioned: null,
+      sentiment: "négatif",
+      categories: ["tolerance_securite"],
+      adverse_event: true,
+      adverse_event_excerpt: "allergie",
+      confidence: 0.8,
+      needs_review: true,
+    });
+    const body = new FormData();
+    body.set("audio", new File(["voice"], "retour.webm", { type: "audio/webm;codecs=opus" }));
+
+    const response = await POST(
+      new Request("http://localhost/api/feedback", { method: "POST", body }),
+    );
+    expect(response.status).toBe(202);
+    await mocks.callbacks[0]();
+
+    expect(mocks.transcribeAudio).toHaveBeenCalledOnce();
+    expect(mocks.alerts).toEqual([
+      { feedback_id: feedbackId, type: "adverse_event", status: "open" },
+    ]);
+  });
+
+  it("sets error status when background processing fails", async () => {
+    const logError = vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.processFeedback.mockRejectedValue(new Error("LLM unavailable"));
+    const body = new FormData();
+    body.set("text", "Retour");
+    const response = await POST(
+      new Request("http://localhost/api/feedback", { method: "POST", body }),
+    );
+
+    expect(response.status).toBe(202);
+    await mocks.callbacks[0]();
+    expect(mocks.updates.at(-1)).toEqual({ processing_status: "error" });
+    logError.mockRestore();
   });
 
   it("rejects a non-MSR account", async () => {
@@ -104,6 +290,18 @@ describe("POST /api/feedback", () => {
     );
 
     expect(response.status).toBe(403);
+    expect(mocks.insertedFeedback).toBeUndefined();
+  });
+
+  it("rejects oversized audio before creating a feedback row", async () => {
+    const response = await POST(
+      new Request("http://localhost/api/feedback", {
+        method: "POST",
+        headers: { "content-length": "5000000" },
+      }),
+    );
+
+    expect(response.status).toBe(413);
     expect(mocks.insertedFeedback).toBeUndefined();
   });
 });

@@ -104,9 +104,6 @@ export async function processFeedback(input: {
     structured.adverse_event || detectAdverseEvent(anonymizedText);
   const reviewReasons: ReviewReason[] = [];
 
-  if (structured.confidence < confidenceThreshold) {
-    reviewReasons.push("low_confidence");
-  }
   const medicineReference = clearlyReferencesMedicine(anonymizedText);
   reviewReasons.push(
     ...getReviewReasons({

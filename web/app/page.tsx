@@ -8,6 +8,7 @@ type RecentFeedback = {
   product_label_ai: string | null;
   objection_or_need: string | null;
   created_at: string;
+  processing_status: "pending" | "completed" | "error" | "processing" | "failed";
 };
 
 export const dynamic = "force-dynamic";
@@ -38,9 +39,8 @@ export default async function HomePage() {
 
   const { data: recentFeedback, error: feedbackError } = await supabase
     .from("feedbacks")
-    .select("id, product_label_ai, objection_or_need, created_at")
+    .select("id, product_label_ai, objection_or_need, created_at, processing_status")
     .eq("msr_id", user.id)
-    .eq("processing_status", "completed")
     .order("created_at", { ascending: false })
     .limit(3);
 
@@ -54,7 +54,11 @@ export default async function HomePage() {
       <h1 className="mb-7 text-center text-xl font-semibold text-slate-800">
         {fr.app.homeTitle}
       </h1>
-      <FeedbackCapture />
+      <FeedbackCapture
+        hasPendingFeedback={(recentFeedback ?? []).some(
+          (feedback) => feedback.processing_status === "pending",
+        )}
+      />
       <section aria-label={fr.app.recentTitle} className="mt-8">
         <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
           {fr.app.recentTitle}
@@ -79,6 +83,13 @@ function RecentFeedbackList({ feedbacks }: { feedbacks: RecentFeedback[] }) {
           </p>
           <p className="mt-1 line-clamp-2 text-sm text-slate-600">
             {feedback.objection_or_need ?? fr.app.noSummary}
+          </p>
+          <p className="mt-1 text-xs font-medium text-slate-500">
+            {feedback.processing_status === "completed"
+              ? fr.app.feedbackCompleted
+              : feedback.processing_status === "error" || feedback.processing_status === "failed"
+                ? fr.app.feedbackError
+                : fr.app.feedbackPending}
           </p>
           <time
             className="mt-1 block text-xs text-slate-400"

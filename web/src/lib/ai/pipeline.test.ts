@@ -121,7 +121,9 @@ describe("getReviewReasons", () => {
   };
 
   it("flags low confidence, weak/unmatched and ambiguous products, and missing categories", () => {
-    expect(getReviewReasons({ ...baseline, confidence: 0.69 })).toContain("low_confidence");
+    expect(getReviewReasons({ ...baseline, confidence: 0.69 })).toEqual([
+      "low_confidence",
+    ]);
     expect(
       getReviewReasons({ ...baseline, productMatchScore: 0.75 }),
     ).toContain("product_unmatched");

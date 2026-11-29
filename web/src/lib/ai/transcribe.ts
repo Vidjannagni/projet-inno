@@ -44,7 +44,7 @@ export async function transcribeAudio(
     method: "POST",
     headers: { authorization: `Bearer ${apiKey}` },
     body: formData,
-    signal: AbortSignal.timeout(50_000),
+    signal: AbortSignal.timeout(20_000),
   });
   if (!response.ok) {
     throw new Error(`Le service de transcription a répondu avec le statut ${response.status}.`);
