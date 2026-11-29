@@ -2,6 +2,11 @@ export const fr = {
   app: {
     name: "Retours terrain",
     description: "Partagez simplement les retours du terrain.",
+    versionLabel: "Version",
+    environmentProduction: "Production",
+    environmentPreview: "Prévisualisation",
+    environmentDevelopment: "Développement",
+    environmentLocal: "Local",
     loginTitle: "Connexion",
     homeTitle: "Retour de visite",
     textPlaceholder: "Qu’a dit le médecin ?",

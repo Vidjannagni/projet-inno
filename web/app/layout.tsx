@@ -14,6 +14,14 @@ export const metadata: Metadata = {
   },
 };
 
+function environmentLabel() {
+  const environment = process.env.VERCEL_ENV;
+  if (environment === "production") return fr.app.environmentProduction;
+  if (environment === "preview") return fr.app.environmentPreview;
+  if (environment === "development") return fr.app.environmentDevelopment;
+  return fr.app.environmentLocal;
+}
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -21,8 +29,15 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="fr">
-      <body>{children}</body>
-      <PwaRegistration />
+      <body>
+        {children}
+        <footer className="border-t border-slate-200 px-4 py-3 text-center text-xs text-slate-500">
+          {fr.app.versionLabel} {process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? "local"}
+          {" · "}
+          {environmentLabel()}
+        </footer>
+        <PwaRegistration />
+      </body>
     </html>
   );
 }
