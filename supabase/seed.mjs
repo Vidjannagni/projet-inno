@@ -220,7 +220,14 @@ for (const user of roles) {
     (candidate) => candidate.email?.toLowerCase() === user.email.toLowerCase(),
   );
   const created = existing
-    ? { id: existing.id }
+    ? await request(`/auth/v1/admin/users/${encodeURIComponent(existing.id)}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          password: demoPassword,
+          email_confirm: true,
+          user_metadata: { full_name: user.full_name },
+        }),
+      })
     : await request("/auth/v1/admin/users", {
         method: "POST",
         body: JSON.stringify({
