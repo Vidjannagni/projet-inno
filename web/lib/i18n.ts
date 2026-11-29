@@ -168,7 +168,7 @@ export const fr = {
     csvFullNameRequired: "Le nom du médecin est obligatoire.",
     csvSpecialtyRequired: "La spécialité est obligatoire.",
     csvTerritoryUnknown: "Le territoire est introuvable.",
-    csvSectorInvalid: "Le secteur doit être public, private ou mixed.",
+    csvSectorInvalid: "Le secteur doit être public, privé ou mixte.",
     csvPriorityInvalid: "La priorité doit être A, B ou C.",
     csvDuplicateRef: "Référence CRM dupliquée dans le fichier.",
     csvMsrEmailRequired: "L’adresse e-mail du délégué est obligatoire.",

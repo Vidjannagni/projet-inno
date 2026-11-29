@@ -11,6 +11,13 @@ type ImportResultRow = {
 
 const MAX_CSV_LENGTH = 1_000_000;
 const MAX_ROWS = 2_000;
+const sectorAliases: Record<string, "public" | "private" | "mixed"> = {
+  public: "public",
+  private: "private",
+  privé: "private",
+  mixed: "mixed",
+  mixte: "mixed",
+};
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -123,7 +130,7 @@ async function importDoctors(
     }
     const [externalRef, fullName, specialty, city, territoryName, sectorValue, priorityValue] =
       columns.map((value) => value.trim());
-    const sector = sectorValue || null;
+    const sector = sectorValue ? sectorAliases[normalize(sectorValue)] ?? sectorValue : null;
     const territoryId = territoryName ? territoryIdByName.get(normalize(territoryName)) : null;
     const problem =
       !externalRef ? fr.app.csvExternalRefRequired

@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   summarySingle: vi.fn(),
   insertedSummary: undefined as Record<string, unknown> | undefined,
   completeJson: vi.fn(),
+  feedbackFilters: [] as [string, unknown][],
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -33,7 +34,10 @@ vi.mock("@/lib/supabase/server", () => ({
       if (table === "feedbacks") {
         const query = {
           select: vi.fn(() => query),
-          eq: vi.fn(() => query),
+          eq: vi.fn((column: string, value: unknown) => {
+            mocks.feedbackFilters.push([column, value]);
+            return query;
+          }),
           gte: vi.fn(() => query),
           lt: vi.fn(() => query),
           order: vi.fn(() => query),
@@ -67,6 +71,7 @@ describe("POST /api/insights", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.insertedSummary = undefined;
+    mocks.feedbackFilters = [];
     mocks.feedbackRows = [
       {
         raw_text_anonymized: "Le prix est jugé élevé.",
@@ -81,7 +86,10 @@ describe("POST /api/insights", () => {
       data: { user: { id: "10000000-0000-4000-8000-000000000003" } },
       error: null,
     });
-    mocks.profileSingle.mockResolvedValue({ data: { role: "manager" }, error: null });
+    mocks.profileSingle.mockResolvedValue({
+      data: { role: "manager", territory_id: "70000000-0000-4000-8000-000000000001" },
+      error: null,
+    });
     mocks.summarySingle.mockResolvedValue({
       data: { id: "60000000-0000-4000-8000-000000000001", created_at: "2026-01-31T12:00:00Z" },
       error: null,
@@ -152,5 +160,39 @@ describe("POST /api/insights", () => {
 
     expect(response.status).toBe(400);
     expect(mocks.completeJson).not.toHaveBeenCalled();
+  });
+
+  it("locks a manager's insight scope to their territory and team", async () => {
+    const response = await POST(
+      new Request("http://localhost/api/insights", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          from: "2026-01-01",
+          to: "2026-01-31",
+          territory: "70000000-0000-4000-8000-000000000099",
+          msr: "80000000-0000-4000-8000-000000000001",
+        }),
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(mocks.feedbackFilters).toContainEqual([
+      "territory_id",
+      "70000000-0000-4000-8000-000000000001",
+    ]);
+    expect(mocks.feedbackFilters).toContainEqual([
+      "manager_id",
+      "10000000-0000-4000-8000-000000000003",
+    ]);
+    expect(mocks.feedbackFilters).toContainEqual([
+      "msr_id",
+      "80000000-0000-4000-8000-000000000001",
+    ]);
+    expect(mocks.insertedSummary).toMatchObject({
+      territory_id: "70000000-0000-4000-8000-000000000001",
+      manager_id: "10000000-0000-4000-8000-000000000003",
+      msr_id: "80000000-0000-4000-8000-000000000001",
+    });
   });
 });
