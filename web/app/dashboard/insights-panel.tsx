@@ -13,6 +13,11 @@ export type InsightsSummary = {
 
 export function InsightsPanel({
   category,
+  territory,
+  manager,
+  msr,
+  specialty,
+  doctor,
   from,
   initialCreatedAt,
   initialSummary,
@@ -22,6 +27,11 @@ export function InsightsPanel({
   to,
 }: {
   category: string;
+  territory: string;
+  manager: string;
+  msr: string;
+  specialty: string;
+  doctor: string;
   from: string;
   initialCreatedAt: string | null;
   initialSummary: InsightsSummary | null;
@@ -44,7 +54,19 @@ export function InsightsPanel({
       const response = await fetch("/api/insights", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ from, to, product, region, category, segment }),
+        body: JSON.stringify({
+          from,
+          to,
+          product,
+          region,
+          category,
+          segment,
+          territory,
+          manager,
+          msr,
+          specialty,
+          doctor,
+        }),
       });
       const result = (await response.json()) as {
         error?: string;

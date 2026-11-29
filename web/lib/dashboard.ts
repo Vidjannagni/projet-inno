@@ -23,6 +23,10 @@ export type DashboardFeedback = {
   id: string;
   created_at: string;
   region: string | null;
+  msr_id: string;
+  doctor_id: string | null;
+  territory_id: string | null;
+  manager_id: string | null;
   product_id: string | null;
   segment_id: string | null;
   product_label_ai: string | null;
@@ -35,6 +39,11 @@ export type DashboardFeedback = {
   needs_review: boolean;
   confidence: number | null;
   review_reasons: string[];
+  doctor: {
+    full_name: string;
+    specialty: string;
+    city: string | null;
+  } | null;
   feedback_categories: {
     categories: DashboardCategory | null;
   }[];

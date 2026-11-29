@@ -44,6 +44,11 @@ export async function POST(request: Request) {
     region?: unknown;
     category?: unknown;
     segment?: unknown;
+    territory?: unknown;
+    manager?: unknown;
+    msr?: unknown;
+    doctor?: unknown;
+    specialty?: unknown;
   };
   try {
     const body: unknown = await request.json();
@@ -59,7 +64,12 @@ export async function POST(request: Request) {
     (payload.product !== undefined && typeof payload.product !== "string") ||
     (payload.region !== undefined && typeof payload.region !== "string") ||
     (payload.category !== undefined && typeof payload.category !== "string") ||
-    (payload.segment !== undefined && typeof payload.segment !== "string")
+    (payload.segment !== undefined && typeof payload.segment !== "string") ||
+    (payload.territory !== undefined && typeof payload.territory !== "string") ||
+    (payload.manager !== undefined && typeof payload.manager !== "string") ||
+    (payload.msr !== undefined && typeof payload.msr !== "string") ||
+    (payload.doctor !== undefined && typeof payload.doctor !== "string") ||
+    (payload.specialty !== undefined && typeof payload.specialty !== "string")
   ) {
     return NextResponse.json({ error: fr.errors.insightsInput }, { status: 400 });
   }
@@ -69,12 +79,22 @@ export async function POST(request: Request) {
   const region = typeof payload.region === "string" ? payload.region.trim() : "";
   const category = typeof payload.category === "string" ? payload.category : "";
   const segmentId = typeof payload.segment === "string" ? payload.segment : "";
+  const requestedTerritory = typeof payload.territory === "string" ? payload.territory : "";
+  const requestedManager = typeof payload.manager === "string" ? payload.manager : "";
+  const msrId = typeof payload.msr === "string" ? payload.msr : "";
+  const doctorId = typeof payload.doctor === "string" ? payload.doctor : "";
+  const specialty = typeof payload.specialty === "string" ? payload.specialty.trim() : "";
   if (
     !isDate(from) ||
     !isDate(to) ||
     from > to ||
     (productId !== "" && !UUID_PATTERN.test(productId)) ||
     (segmentId !== "" && !UUID_PATTERN.test(segmentId)) ||
+    (requestedTerritory !== "" && !UUID_PATTERN.test(requestedTerritory)) ||
+    (requestedManager !== "" && !UUID_PATTERN.test(requestedManager)) ||
+    (msrId !== "" && !UUID_PATTERN.test(msrId)) ||
+    (doctorId !== "" && !UUID_PATTERN.test(doctorId)) ||
+    specialty.length > 120 ||
     (region.length > 120) ||
     (category !== "" && !CATEGORY_SLUGS.includes(category as (typeof CATEGORY_SLUGS)[number]))
   ) {
@@ -92,7 +112,7 @@ export async function POST(request: Request) {
 
   const { data: profile, error: profileError } = await supabase
     .from("profiles")
-    .select("role")
+    .select("role, territory_id")
     .eq("id", user.id)
     .single();
   if (profileError || !profile) {
@@ -101,6 +121,24 @@ export async function POST(request: Request) {
   }
   if (!["manager", "marketing", "admin"].includes(profile.role)) {
     return NextResponse.json({ error: fr.errors.notAllowed }, { status: 403 });
+  }
+  const territoryId = profile.role === "manager"
+    ? profile.territory_id ?? ""
+    : requestedTerritory;
+  const managerId = profile.role === "manager" ? user.id : requestedManager;
+
+  let doctorIds: string[] | null = null;
+  if (doctorId || specialty) {
+    let doctorQuery = supabase.from("doctors").select("id");
+    if (doctorId) doctorQuery = doctorQuery.eq("id", doctorId);
+    if (specialty) doctorQuery = doctorQuery.eq("specialty", specialty);
+    if (territoryId) doctorQuery = doctorQuery.eq("territory_id", territoryId);
+    const { data: selectedDoctors, error: doctorsError } = await doctorQuery;
+    if (doctorsError) {
+      console.error("Chargement des médecins pour la synthèse impossible.", doctorsError);
+      return NextResponse.json({ error: fr.errors.insights }, { status: 500 });
+    }
+    doctorIds = (selectedDoctors ?? []).map((doctor) => doctor.id);
   }
 
   let productName: string | null = null;
@@ -158,6 +196,14 @@ export async function POST(request: Request) {
   if (productId) feedbackQuery = feedbackQuery.eq("product_id", productId);
   if (segmentId) feedbackQuery = feedbackQuery.eq("segment_id", segmentId);
   if (region) feedbackQuery = feedbackQuery.eq("region", region);
+  if (territoryId) feedbackQuery = feedbackQuery.eq("territory_id", territoryId);
+  if (managerId) feedbackQuery = feedbackQuery.eq("manager_id", managerId);
+  if (msrId) feedbackQuery = feedbackQuery.eq("msr_id", msrId);
+  if (doctorIds !== null) {
+    feedbackQuery = doctorIds.length
+      ? feedbackQuery.in("doctor_id", doctorIds)
+      : feedbackQuery.eq("doctor_id", "00000000-0000-4000-8000-000000000000");
+  }
   if (category) {
     feedbackQuery = feedbackQuery.eq("feedback_categories.categories.slug", category);
   }
@@ -214,6 +260,11 @@ export async function POST(request: Request) {
       segment_id: segmentId || null,
       category_id: categoryId,
       region: region || null,
+      territory_id: territoryId || null,
+      manager_id: managerId || null,
+      msr_id: msrId || null,
+      doctor_id: doctorId || null,
+      doctor_specialty: specialty || null,
       text: JSON.stringify(result),
       created_by: user.id,
     })

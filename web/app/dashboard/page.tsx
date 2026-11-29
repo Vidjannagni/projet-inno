@@ -15,13 +15,16 @@ import {
   InsightsPanel,
   type InsightsSummary,
 } from "./insights-panel";
+import { CrmWidgets } from "./crm-widgets";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
 const FEEDBACK_SELECT = `
-  id, created_at, region, product_id, segment_id, product_label_ai, doctor_specialty,
+  id, created_at, region, msr_id, doctor_id, territory_id, manager_id,
+  product_id, segment_id, product_label_ai, doctor_specialty,
   objection_or_need, competitor_mentioned, sentiment, needs_review, confidence,
   adverse_event, adverse_event_excerpt, review_reasons,
+  doctor:doctors(full_name, specialty, city),
   feedback_categories(categories(slug, label_fr))
 `;
 
@@ -44,7 +47,7 @@ export default async function DashboardPage({
 
   const { data: profile, error: profileError } = await supabase
     .from("profiles")
-    .select("role")
+    .select("role, territory_id")
     .eq("id", user.id)
     .single();
   if (profileError || !profile) {
@@ -65,11 +68,24 @@ export default async function DashboardPage({
   const segmentFilter = validUuid(first(params.segment)) ? first(params.segment)! : "";
   const regionFilter = first(params.region) ?? "";
   const categoryFilter = first(params.category) ?? "";
+  const territoryFilter = profile.role === "manager"
+    ? profile.territory_id ?? ""
+    : validUuid(first(params.territory)) ? first(params.territory)! : "";
+  const managerFilter = profile.role === "manager"
+    ? user.id
+    : validUuid(first(params.manager)) ? first(params.manager)! : "";
+  const msrFilter = validUuid(first(params.msr)) ? first(params.msr)! : "";
+  const specialtyFilter = first(params.specialty) ?? "";
+  const doctorFilter = validUuid(first(params.doctor)) ? first(params.doctor)! : "";
 
   const [
     { data: productData, error: productsError },
     { data: segmentData, error: segmentsError },
     { data: categoryData, error: categoriesError },
+    { data: territoryData, error: territoriesError },
+    { data: profileData, error: profilesError },
+    { data: doctorData, error: doctorsError },
+    { data: portfolioData, error: portfoliosError },
   ] = await Promise.all([
     supabase
       .from("products")
@@ -78,10 +94,62 @@ export default async function DashboardPage({
       .order("brand"),
     supabase.from("therapeutic_segments").select("id, name, active").order("name"),
     supabase.from("categories").select("id, slug, label_fr").eq("active", true).order("label_fr"),
+    supabase.from("territories").select("id, name").order("name"),
+    supabase.from("profiles").select("id, full_name, role, manager_id, territory_id").in("role", ["manager", "msr"]).order("full_name"),
+    supabase.from("doctors").select("id, full_name, specialty, city, territory_id, is_active").order("full_name"),
+    supabase.from("msr_doctors").select("msr_id, doctor_id"),
   ]);
   if (productsError) throw new Error(fr.errors.connectionError);
   if (segmentsError) throw new Error(fr.errors.connectionError);
   if (categoriesError) throw new Error(fr.errors.connectionError);
+  if (territoriesError || profilesError || doctorsError || portfoliosError) {
+    console.error("Chargement des dimensions CRM impossible.", territoriesError ?? profilesError ?? doctorsError ?? portfoliosError);
+    throw new Error(fr.errors.connectionError);
+  }
+
+  const territories = (territoryData ?? []) as { id: string; name: string }[];
+  const orgProfiles = (profileData ?? []) as {
+    id: string;
+    full_name: string;
+    role: string;
+    manager_id: string | null;
+    territory_id: string | null;
+  }[];
+  const managers = orgProfiles.filter((person) => person.role === "manager");
+  const msrs = orgProfiles.filter((person) => person.role === "msr");
+  const doctors = (doctorData ?? []) as {
+    id: string;
+    full_name: string;
+    specialty: string;
+    city: string | null;
+    territory_id: string | null;
+    is_active: boolean;
+  }[];
+  const availableManagers = managers.filter((manager) =>
+    (!territoryFilter || manager.territory_id === territoryFilter) &&
+    (!managerFilter || manager.id === managerFilter),
+  );
+  const availableMsrs = msrs.filter((msr) =>
+    (!territoryFilter || msr.territory_id === territoryFilter) &&
+    (!managerFilter || msr.manager_id === managerFilter) &&
+    (!msrFilter || msr.id === msrFilter),
+  );
+  const availableDoctors = doctors.filter((doctor) =>
+    (!territoryFilter || doctor.territory_id === territoryFilter) &&
+    (!specialtyFilter || doctor.specialty === specialtyFilter),
+  );
+  const specialties = [...new Set(
+    doctors
+      .filter((doctor) => !territoryFilter || doctor.territory_id === territoryFilter)
+      .map((doctor) => doctor.specialty),
+  )].sort((left, right) => left.localeCompare(right, "fr"));
+  const selectedDoctorIds = doctors
+    .filter((doctor) =>
+      (!specialtyFilter || doctor.specialty === specialtyFilter) &&
+      (!doctorFilter || doctor.id === doctorFilter)
+    )
+    .map((doctor) => doctor.id);
+  const restrictDoctors = Boolean(specialtyFilter || doctorFilter);
 
   const endExclusive = new Date(`${to}T00:00:00.000Z`);
   endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
@@ -96,6 +164,14 @@ export default async function DashboardPage({
   if (productFilter) feedbackQuery = feedbackQuery.eq("product_id", productFilter);
   if (segmentFilter) feedbackQuery = feedbackQuery.eq("segment_id", segmentFilter);
   if (regionFilter) feedbackQuery = feedbackQuery.eq("region", regionFilter);
+  if (territoryFilter) feedbackQuery = feedbackQuery.eq("territory_id", territoryFilter);
+  if (managerFilter) feedbackQuery = feedbackQuery.eq("manager_id", managerFilter);
+  if (msrFilter) feedbackQuery = feedbackQuery.eq("msr_id", msrFilter);
+  if (restrictDoctors) {
+    feedbackQuery = selectedDoctorIds.length
+      ? feedbackQuery.in("doctor_id", selectedDoctorIds)
+      : feedbackQuery.eq("doctor_id", "00000000-0000-4000-8000-000000000000");
+  }
   const { data: feedbackData, error: feedbackError } = await feedbackQuery;
   if (feedbackError) {
     console.error("Chargement des retours du tableau de bord impossible.", feedbackError);
@@ -150,6 +226,108 @@ export default async function DashboardPage({
   const productCounts = countProducts(rows);
   const segmentCounts = countSegments(rows, segments);
   const sentimentTrend = countSentimentByDay(rows);
+  const msrsInScope = msrs.filter((msr) =>
+    (!territoryFilter || msr.territory_id === territoryFilter) &&
+    (!managerFilter || msr.manager_id === managerFilter || msr.id === managerFilter) &&
+    (!msrFilter || msr.id === msrFilter)
+  );
+  const scopedMsrIds = msrsInScope.map((msr) => msr.id);
+  const activeDoctorIds = new Set(
+    doctors
+      .filter((doctor) => doctor.is_active && (!restrictDoctors || selectedDoctorIds.includes(doctor.id)))
+      .map((doctor) => doctor.id),
+  );
+  const portfoliosInScope = ((portfolioData ?? []) as { msr_id: string; doctor_id: string }[])
+    .filter((assignment) =>
+      scopedMsrIds.includes(assignment.msr_id) &&
+      activeDoctorIds.has(assignment.doctor_id),
+    );
+  const portfolioDoctorIds = [...new Set(portfoliosInScope.map((assignment) => assignment.doctor_id))];
+  const rollingStart = new Date();
+  rollingStart.setUTCDate(rollingStart.getUTCDate() - 29);
+  const endOfToday = new Date();
+  endOfToday.setUTCHours(23, 59, 59, 999);
+  const feedback30CategorySelect = categoryFilter
+    ? "feedback_categories!inner(categories!inner(slug))"
+    : "feedback_categories(categories(slug))";
+  const { data: activity30, error: activity30Error } =
+    scopedMsrIds.length && portfolioDoctorIds.length
+      ? await (async () => {
+          let query = supabase
+            .from("feedbacks")
+            .select(`msr_id, doctor_id, product_id, segment_id, region, ${feedback30CategorySelect}`)
+            .eq("processing_status", "completed")
+            .gte("created_at", rollingStart.toISOString())
+            .lt("created_at", endOfToday.toISOString())
+            .in("msr_id", scopedMsrIds)
+            .in("doctor_id", portfolioDoctorIds);
+          if (productFilter) query = query.eq("product_id", productFilter);
+          if (segmentFilter) query = query.eq("segment_id", segmentFilter);
+          if (regionFilter) query = query.eq("region", regionFilter);
+          if (categoryFilter) query = query.eq("feedback_categories.categories.slug", categoryFilter);
+          return await query;
+        })()
+      : { data: [], error: null };
+  if (activity30Error) {
+    console.error("Chargement de la couverture médicale impossible.", activity30Error);
+    throw new Error(fr.errors.connectionError);
+  }
+  const coverage = msrsInScope.map((msr) => {
+    const portfolio = new Set(
+      portfoliosInScope
+        .filter((assignment) => assignment.msr_id === msr.id)
+        .map((assignment) => assignment.doctor_id),
+    );
+    const covered = new Set(
+      ((activity30 ?? []) as { msr_id: string; doctor_id: string | null }[])
+        .filter((feedback) => feedback.msr_id === msr.id && feedback.doctor_id)
+        .map((feedback) => feedback.doctor_id as string),
+    );
+    const coveredCount = [...covered].filter((doctorId) => portfolio.has(doctorId)).length;
+    return {
+      name: msr.full_name,
+      covered: coveredCount,
+      total: portfolio.size,
+      percentage: portfolio.size ? Math.round((coveredCount / portfolio.size) * 100) : 0,
+    };
+  });
+  const coveredDoctorIds = new Set(
+    ((activity30 ?? []) as { doctor_id: string | null }[])
+      .map((feedback) => feedback.doctor_id)
+      .filter((doctorId): doctorId is string => doctorId !== null),
+  );
+  const doctorById = new Map(doctors.map((doctor) => [doctor.id, doctor]));
+  const notVisited = portfolioDoctorIds
+    .filter((doctorId) => !coveredDoctorIds.has(doctorId))
+    .map((doctorId) => doctorById.get(doctorId))
+    .filter((doctor): doctor is (typeof doctors)[number] => doctor !== undefined)
+    .sort((left, right) => left.full_name.localeCompare(right.full_name, "fr"))
+    .slice(0, 100)
+    .map((doctor) => ({ name: doctor.full_name, specialty: doctor.specialty, city: doctor.city }));
+  const territoryNameById = new Map(territories.map((territory) => [territory.id, territory.name]));
+  const territoryCounts = new Map<string, number>();
+  const objectionCounts = new Map<string, number>();
+  for (const feedback of rows) {
+    if (feedback.territory_id) {
+      const name = territoryNameById.get(feedback.territory_id) ?? fr.app.unknownValue;
+      territoryCounts.set(name, (territoryCounts.get(name) ?? 0) + 1);
+    }
+    if (feedback.objection_or_need) {
+      const specialty = feedback.doctor?.specialty ?? feedback.doctor_specialty ?? fr.app.unknownValue;
+      const key = `${specialty}\u0000${feedback.objection_or_need}`;
+      objectionCounts.set(key, (objectionCounts.get(key) ?? 0) + 1);
+    }
+  }
+  const territoryFeedbackCounts = [...territoryCounts]
+    .map(([name, count]) => ({ name, count }))
+    .sort((left, right) => right.count - left.count);
+  const objectionsBySpecialty = [...objectionCounts]
+    .map(([key, count]) => {
+      const [specialty, objection] = key.split("\u0000");
+      return { specialty, objection, count };
+    })
+    .sort((left, right) => right.count - left.count)
+    .slice(0, 10);
   const selectedCategory = categories.find((category) => category.slug === categoryFilter);
   let latestInsight: { text: string; created_at: string } | null = null;
   if (!categoryFilter || selectedCategory) {
@@ -172,6 +350,21 @@ export default async function DashboardPage({
     insightQuery = selectedCategory
       ? insightQuery.eq("category_id", selectedCategory.id)
       : insightQuery.is("category_id", null);
+    insightQuery = territoryFilter
+      ? insightQuery.eq("territory_id", territoryFilter)
+      : insightQuery.is("territory_id", null);
+    insightQuery = managerFilter
+      ? insightQuery.eq("manager_id", managerFilter)
+      : insightQuery.is("manager_id", null);
+    insightQuery = msrFilter
+      ? insightQuery.eq("msr_id", msrFilter)
+      : insightQuery.is("msr_id", null);
+    insightQuery = doctorFilter
+      ? insightQuery.eq("doctor_id", doctorFilter)
+      : insightQuery.is("doctor_id", null);
+    insightQuery = specialtyFilter
+      ? insightQuery.eq("doctor_specialty", specialtyFilter)
+      : insightQuery.is("doctor_specialty", null);
     const { data: insightData, error: insightError } = await insightQuery.maybeSingle();
     if (insightError) {
       console.error("Chargement de la synthèse impossible.", insightError);
@@ -201,8 +394,63 @@ export default async function DashboardPage({
 
       <form
         action="/dashboard"
-        className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-7"
+        className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6"
       >
+        <label className="text-sm font-medium text-slate-700">
+          {fr.app.filterTerritory}
+          <select
+            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3 disabled:bg-slate-100"
+            disabled={profile.role === "manager"}
+            name="territory"
+            defaultValue={territoryFilter}
+          >
+            <option value="">{fr.app.territoryAll}</option>
+            {territories.map((territory) => (
+              <option key={territory.id} value={territory.id}>{territory.name}</option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm font-medium text-slate-700">
+          {fr.app.filterManager}
+          <select
+            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3 disabled:bg-slate-100"
+            disabled={profile.role === "manager"}
+            name="manager"
+            defaultValue={managerFilter}
+          >
+            <option value="">{fr.app.managerAll}</option>
+            {availableManagers.map((manager) => (
+              <option key={manager.id} value={manager.id}>{manager.full_name}</option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm font-medium text-slate-700">
+          {fr.app.filterMsr}
+          <select className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3" name="msr" defaultValue={msrFilter}>
+            <option value="">{fr.app.msrAll}</option>
+            {availableMsrs.map((msr) => (
+              <option key={msr.id} value={msr.id}>{msr.full_name}</option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm font-medium text-slate-700">
+          {fr.app.filterDoctorSpecialty}
+          <select className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3" name="specialty" defaultValue={specialtyFilter}>
+            <option value="">{fr.app.specialtyAll}</option>
+            {specialties.map((specialty) => (
+              <option key={specialty} value={specialty}>{specialty}</option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm font-medium text-slate-700">
+          {fr.app.filterDoctor}
+          <select className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3" name="doctor" defaultValue={doctorFilter}>
+            <option value="">{fr.app.doctorAll}</option>
+            {availableDoctors.map((doctor) => (
+              <option key={doctor.id} value={doctor.id}>{doctor.full_name}</option>
+            ))}
+          </select>
+        </label>
         <label className="text-sm font-medium text-slate-700">
           {fr.app.filterProduct}
           <select className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3" name="product" defaultValue={productFilter}>
@@ -270,15 +518,26 @@ export default async function DashboardPage({
         segments={segmentCounts}
         sentiment={sentimentTrend}
       />
+      <CrmWidgets
+        coverage={coverage}
+        notVisited={notVisited}
+        objections={objectionsBySpecialty}
+        territories={territoryFeedbackCounts}
+      />
       <InsightsPanel
         category={categoryFilter}
+        doctor={doctorFilter}
         from={from}
         initialCreatedAt={latestInsight?.created_at ?? null}
         initialSummary={latestInsight ? parseInsight(latestInsight.text) : null}
-        key={`${from}:${to}:${productFilter}:${segmentFilter}:${regionFilter}:${categoryFilter}`}
+        key={`${from}:${to}:${productFilter}:${segmentFilter}:${regionFilter}:${categoryFilter}:${territoryFilter}:${managerFilter}:${msrFilter}:${doctorFilter}:${specialtyFilter}`}
+        manager={managerFilter}
+        msr={msrFilter}
         product={productFilter}
         region={regionFilter}
         segment={segmentFilter}
+        specialty={specialtyFilter}
+        territory={territoryFilter}
         to={to}
       />
       <FeedbackTable
