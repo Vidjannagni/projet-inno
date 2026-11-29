@@ -1,13 +1,38 @@
-# Architecture initiale
+# Architecture, catalogue et anonymisation
 
-- `web/` : application Next.js (App Router) avec Tailwind CSS.
-- `ai-service/` : service FastAPI, prêt à recevoir le pipeline IA dans la phase 2.
-- `supabase/migrations/` : schéma PostgreSQL, rôles, politiques RLS et vues Power BI.
-- `supabase/seed-demo.mjs` : création idempotente des comptes et des données de démonstration.
-- `.devcontainer/` et `docker-compose.yml` : démarrage des services web (3000) et IA (8000).
+## Architecture applicative
 
-Les comptes du seed sont réservés au développement. Définissez un mot de passe via
-`DEMO_USER_PASSWORD`; aucun mot de passe ou secret n'est conservé dans le dépôt.
+- `web/` est l'unique application déployable : Next.js 15 App Router, TypeScript, interface mobile-first et routes API. La racine Vercel est `web/`.
+- `web/src/lib/ai/` contient le traitement IA TypeScript, exécuté exclusivement côté serveur. Les schémas de sortie sont validés avec Zod.
+- `supabase/` contient le schéma PostgreSQL, les migrations, les politiques RLS, les vues Power BI et le script de seed.
+- `evaluation/` contient les cas fictifs et le programme TypeScript exécuté par `npm run evaluate`.
 
-Pour préparer le seed, copiez `supabase/.env.example` dans `supabase/.env`, renseignez
-les variables locales, puis lancez `node --env-file=supabase/.env supabase/seed-demo.mjs`.
+La route `POST /api/feedback` crée d'abord un retour à l'état `pending` et répond `202`. `after()` poursuit ensuite le traitement : transcription éventuelle, anonymisation, rapprochement produit, structuration, mise à jour du retour et création d'une alerte si un événement indésirable est détecté. Un échec est enregistré avec le statut `error`. Aucun audio brut ni texte non anonymisé n'est persisté.
+
+`llm.ts` est l'unique point d'appel aux fournisseurs LLM, via `fetch`. Il valide le JSON par schéma et réessaie une fois en cas de réponse invalide. `LLM_PROVIDER=mock` est le choix par défaut ; DeepSeek, Mistral et Anthropic sont sélectionnables par configuration. La transcription française utilise `STT_PROVIDER=mock`, `groq` ou `openai`. Les modes mock permettent la démonstration et les tests sans clé ni coût externe.
+
+## Catalogue Sothema et rapprochement
+
+La référence versionnée est `supabase/data/sothema_products.csv` (UTF-8 ; colonnes `segment,brand,form_hint,presentations`). Le script `npm run seed` la lit pour créer/mettre à jour les segments et produits. Le catalogue n'est pas lu par les routes de l'application et ne doit pas être édité par le seed.
+
+La clé produit est le couple **segment + marque** : une marque peut apparaître dans plusieurs segments. En particulier, `COQ PARACETAMOL` est présent en Pédiatrie et en Pneumologie. Si le texte ne permet pas de trancher le segment, aucun segment ne doit être deviné et le retour est marqué `product_ambiguous` pour vérification. La source ne contient pas l'Urologie ; aucun produit ou segment de remplacement ne doit être inventé.
+
+Le rapprochement classe jusqu'à trois candidats à partir d'une normalisation, de correspondances exactes/préfixes, d'une distance d'édition et d'une clé phonétique française. Le prompt de structuration ne peut sélectionner qu'un candidat ou `null`. Les concurrents absents du catalogue restent dans `competitor_mentioned`, jamais dans `product_id`. Les scores faibles, l'absence de produit lorsqu'un médicament est évoqué, l'ambiguïté et l'absence de catégorie produisent des motifs de vérification. La correction marketing est limitée au catalogue et est auditée.
+
+## Anonymisation : portée et limites
+
+Avant tout appel à un LLM externe, `anonymize.ts` masque par règles les adresses électroniques, les numéros de téléphone (dont formats marocains), les adresses postales reconnues et les noms suivant certains titres/honorifiques ou formes telles que « patient X », « Mme X » et « M. X ». Les marques du catalogue sont temporairement protégées pendant cette opération afin de ne pas être supprimées.
+
+Cette anonymisation est déterministe mais **ne remplace pas un outil de détection d'entités ou une revue humaine**. Une formulation inhabituelle, une faute de transcription, un nom sans titre, une adresse partielle ou un identifiant non prévu par les règles peut ne pas être détecté. À l'inverse, une expression ressemblant à un nom/adresse peut être masquée à tort. Les marques ne sont protégées que si elles figurent dans le catalogue actif transmis au pipeline.
+
+Évitez d'inclure des informations directement identifiantes dans les retours. Les règles réduisent le risque avant transmission, mais ne garantissent pas la suppression de toute donnée personnelle. L'application conserve uniquement le texte anonymisé et ne stocke jamais le fichier audio.
+
+## Données, rôles et reporting
+
+PostgreSQL stocke profils/rôles, segments thérapeutiques, produits, catégories, retours structurés, alertes, corrections et synthèses. Les politiques RLS limitent l'accès des MSR à leurs retours, des managers à leur équipe, et des rôles spécialisés à leurs fonctions. Le service-role Supabase est réservé au code serveur et au seed.
+
+Les vues `powerbi_feedback_overview` et `powerbi_feedback_daily` présentent les produits et segments, ainsi que les mesures de reporting, sans le texte libre. Le compte Power BI doit utiliser un rôle de lecture dédié (`powerbi_reader`) et une connexion protégée ; ne jamais utiliser la clé service-role ou un compte propriétaire. La procédure est décrite dans le [README](../README.md#power-bi).
+
+## Vérifications locales
+
+Depuis `web/`, lancer `npm test`, `npm run lint`, `npm run typecheck`, `npm run evaluate` et `npm run build`. Le seed (`npm run seed`) requiert un `.env.local` configuré et cible directement le projet Supabase indiqué ; il est idempotent.
