@@ -9,6 +9,7 @@ import type {
   DashboardSegment,
 } from "@/lib/dashboard";
 import { AdminManager, type AdminUser } from "./admin-manager";
+import { AdminCrmManager } from "./admin-crm-manager";
 
 export const dynamic = "force-dynamic";
 
@@ -37,10 +38,13 @@ export default async function AdminPage() {
     { data: productRows, error: productsError },
     { data: segmentRows, error: segmentsError },
     { data: categoryRows, error: categoriesError },
+    { data: territoryRows, error: territoriesError },
+    { data: doctorRows, error: doctorsError },
+    { data: portfolioRows, error: portfoliosError },
   ] = await Promise.all([
     supabase
       .from("profiles")
-      .select("id, full_name, role, region, manager_id")
+      .select("id, full_name, role, region, manager_id, territory_id")
       .order("full_name"),
     admin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
     supabase
@@ -49,14 +53,26 @@ export default async function AdminPage() {
       .order("brand"),
     supabase.from("therapeutic_segments").select("id, name, active").order("name"),
     supabase.from("categories").select("id, slug, label_fr, active").order("label_fr"),
+    supabase.from("territories").select("id, name, kind, parent_id").order("name"),
+    supabase
+      .from("doctors")
+      .select("id, full_name, specialty, city, territory_id, sector, priority, is_active, external_ref")
+      .order("full_name"),
+    supabase.from("msr_doctors").select("msr_id, doctor_id, visit_frequency_days"),
   ]);
-  if (usersError || authUsersError || productsError || segmentsError || categoriesError) {
+  if (
+    usersError || authUsersError || productsError || segmentsError || categoriesError ||
+    territoriesError || doctorsError || portfoliosError
+  ) {
     console.error("Chargement de l’administration impossible.", {
       usersError,
       authUsersError,
       productsError,
       segmentsError,
       categoriesError,
+      territoriesError,
+      doctorsError,
+      portfoliosError,
     });
     throw new Error(fr.errors.admin);
   }
@@ -83,6 +99,35 @@ export default async function AdminPage() {
     id: string;
     active: boolean;
   })[];
+  const territories = (territoryRows ?? []) as {
+    id: string;
+    name: string;
+    kind: "city" | "region";
+    parent_id: string | null;
+  }[];
+  const doctors = (doctorRows ?? []) as {
+    id: string;
+    full_name: string;
+    specialty: string;
+    city: string | null;
+    territory_id: string | null;
+    sector: "public" | "private" | "mixed" | null;
+    priority: "A" | "B" | "C";
+    is_active: boolean;
+    external_ref: string | null;
+  }[];
+  const msrs = users
+    .filter((user) => user.role === "msr")
+    .map((user) => ({
+      id: user.id,
+      full_name: user.full_name,
+      email: user.email,
+      manager_id: user.manager_id,
+      territory_id: user.territory_id,
+    }));
+  const managers = users
+    .filter((user) => user.role === "manager")
+    .map((user) => ({ id: user.id, full_name: user.full_name, territory_id: user.territory_id }));
 
   return (
     <main className="mx-auto min-h-screen max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
@@ -100,6 +145,13 @@ export default async function AdminPage() {
         products={products}
         segments={segments}
         users={users}
+      />
+      <AdminCrmManager
+        doctors={doctors}
+        managers={managers}
+        msrs={msrs}
+        portfolios={portfolioRows ?? []}
+        territories={territories}
       />
     </main>
   );

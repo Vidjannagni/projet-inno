@@ -17,6 +17,7 @@ export type AdminUser = {
   role: "msr" | "manager" | "marketing" | "pharmacovigilance" | "admin";
   region: string | null;
   manager_id: string | null;
+  territory_id: string | null;
 };
 
 const roles: { value: AdminUser["role"]; label: string }[] = [

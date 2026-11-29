@@ -1,0 +1,4 @@
+external_ref,full_name,specialty,city,territory,sector,priority
+DEMO-DOCTOR-001,Dr Exemple 01,cardiologue,Casablanca,Casablanca,private,A
+DEMO-DOCTOR-002,Dr Exemple 02,pédiatre,Casablanca,Casablanca,mixed,B
+DEMO-DOCTOR-003,Dr Exemple 03,généraliste,Rabat,Rabat,public,C

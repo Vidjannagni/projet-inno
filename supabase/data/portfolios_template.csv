@@ -1,0 +1,3 @@
+msr_email,doctor_external_ref,visit_frequency_days
+msr.demo@example.test,DEMO-DOCTOR-001,30
+msr.demo@example.test,DEMO-DOCTOR-002,60
