@@ -7,10 +7,14 @@ const baseUrl =
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const demoPassword = process.env.DEMO_USER_PASSWORD;
 
-if (!baseUrl || !serviceKey || !demoPassword) {
-  throw new Error(
-    "Définissez NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY et DEMO_USER_PASSWORD avant le seed.",
-  );
+const missingVariables = [
+  !baseUrl && "NEXT_PUBLIC_SUPABASE_URL (ou SUPABASE_URL)",
+  !serviceKey && "SUPABASE_SERVICE_ROLE_KEY",
+  !demoPassword && "DEMO_USER_PASSWORD",
+].filter(Boolean);
+
+if (missingVariables.length > 0) {
+  throw new Error(`Variables d'environnement manquantes pour le seed : ${missingVariables.join(", ")}.`);
 }
 
 const headers = {
