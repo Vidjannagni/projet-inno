@@ -28,6 +28,9 @@ export const fr = {
     loginPassword: "Mot de passe",
     loginSubmit: "Se connecter",
     loginSubmitting: "Connexion…",
+    logout: "Se déconnecter",
+    loggingOut: "Déconnexion…",
+    homeLink: "Accueil",
     dashboardTitle: "Vue marketing",
     dashboardSubtitle: "Retours terrain consolidés",
     filterProduct: "Produit",
@@ -164,6 +167,7 @@ export const fr = {
   errors: {
     generic: "Impossible d’envoyer le retour. Réessayez.",
     login: "Connexion impossible. Vérifiez vos identifiants.",
+    logout: "Impossible de vous déconnecter. Réessayez.",
     microphone: "Le microphone n’est pas accessible sur cet appareil.",
     audioTooLarge: "La note vocale est trop volumineuse. Réessayez en enregistrant une note plus courte.",
     audioUnsupported: "Cet appareil ne peut pas enregistrer au format audio requis.",

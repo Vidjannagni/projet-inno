@@ -1,8 +1,8 @@
 import { redirect } from "next/navigation";
-import Link from "next/link";
 import { fr } from "@/lib/i18n";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { AppHeader } from "@/app/app-header";
 import type {
   DashboardCategory,
   DashboardProduct,
@@ -86,13 +86,14 @@ export default async function AdminPage() {
 
   return (
     <main className="mx-auto min-h-screen max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+      <AppHeader
+        navigation={[
+          { href: "/dashboard", label: fr.app.dashboardLink },
+          { href: "/alerts", label: fr.app.alertsLink },
+        ]}
+      />
       <header className="mb-7">
-        <p className="text-sm font-semibold text-teal-800">{fr.app.name}</p>
         <h1 className="mt-1 text-2xl font-bold text-slate-900">{fr.app.adminTitle}</h1>
-        <nav className="mt-3 flex flex-wrap gap-4 text-sm font-medium text-teal-800">
-          <Link href="/dashboard">{fr.app.dashboardLink}</Link>
-          <Link href="/alerts">{fr.app.alertsLink}</Link>
-        </nav>
       </header>
       <AdminManager
         categories={categories}

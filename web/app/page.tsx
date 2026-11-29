@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { fr } from "@/lib/i18n";
 import { createClient } from "@/lib/supabase/server";
+import { AppHeader } from "./app-header";
 import { FeedbackCapture } from "./feedback-capture";
 
 type RecentFeedback = {
@@ -51,6 +52,7 @@ export default async function HomePage() {
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-xl flex-col px-5 pb-10 pt-8 sm:justify-center sm:py-12">
+      <AppHeader />
       <h1 className="mb-7 text-center text-xl font-semibold text-slate-800">
         {fr.app.homeTitle}
       </h1>

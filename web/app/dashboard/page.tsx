@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
-import Link from "next/link";
 import { fr } from "@/lib/i18n";
 import { createClient } from "@/lib/supabase/server";
+import { AppHeader } from "@/app/app-header";
 import type {
   DashboardCategory,
   DashboardFeedback,
@@ -182,18 +182,21 @@ export default async function DashboardPage({
 
   return (
     <main className="mx-auto min-h-screen max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      <AppHeader
+        navigation={
+          profile.role === "admin"
+            ? [
+                { href: "/admin", label: fr.app.adminLink },
+                { href: "/alerts", label: fr.app.alertsLink },
+              ]
+            : []
+        }
+      />
       <header className="mb-7">
-        <p className="text-sm font-semibold text-teal-800">{fr.app.name}</p>
         <h1 className="mt-1 text-2xl font-bold text-slate-900">
           {fr.app.dashboardTitle}
         </h1>
         <p className="mt-1 text-sm text-slate-600">{fr.app.dashboardSubtitle}</p>
-        {profile.role === "admin" && (
-          <nav className="mt-3 flex gap-4 text-sm font-medium text-teal-800">
-            <Link href="/admin">{fr.app.adminLink}</Link>
-            <Link href="/alerts">{fr.app.alertsLink}</Link>
-          </nav>
-        )}
       </header>
 
       <form
