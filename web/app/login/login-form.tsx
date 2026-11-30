@@ -35,23 +35,23 @@ export function LoginForm() {
   }
 
   return (
-    <form className="mt-8 space-y-5" onSubmit={submit}>
-      <label className="block text-sm font-medium text-slate-700">
+    <form className="space-y-5" onSubmit={submit}>
+      <label className="block text-sm font-semibold text-slate-700">
         {fr.app.loginEmail}
         <input
           autoComplete="email"
-          className="mt-2 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 text-base outline-none focus:border-teal-700 focus:ring-2 focus:ring-teal-700/20"
+          className="mt-2 min-h-[3.25rem] w-full rounded-xl border border-slate-200 bg-slate-50/70 px-4 text-base outline-none transition focus:border-teal-600 focus:bg-white focus:ring-4 focus:ring-teal-600/10"
           onChange={(event) => setEmail(event.target.value)}
           required
           type="email"
           value={email}
         />
       </label>
-      <label className="block text-sm font-medium text-slate-700">
+      <label className="block text-sm font-semibold text-slate-700">
         {fr.app.loginPassword}
         <input
           autoComplete="current-password"
-          className="mt-2 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 text-base outline-none focus:border-teal-700 focus:ring-2 focus:ring-teal-700/20"
+          className="mt-2 min-h-[3.25rem] w-full rounded-xl border border-slate-200 bg-slate-50/70 px-4 text-base outline-none transition focus:border-teal-600 focus:bg-white focus:ring-4 focus:ring-teal-600/10"
           onChange={(event) => setPassword(event.target.value)}
           required
           type="password"
@@ -59,12 +59,12 @@ export function LoginForm() {
         />
       </label>
       {error && (
-        <p aria-live="polite" className="text-sm text-red-700">
+        <p aria-live="polite" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           {error}
         </p>
       )}
       <button
-        className="min-h-12 w-full rounded-xl bg-teal-800 px-5 font-semibold text-white hover:bg-teal-900 disabled:opacity-60"
+        className="group flex min-h-[3.25rem] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-teal-800 to-teal-700 px-5 font-semibold text-white shadow-lg shadow-teal-900/15 transition hover:-translate-y-0.5 hover:from-teal-900 hover:to-teal-800 hover:shadow-xl disabled:translate-y-0 disabled:opacity-60"
         disabled={submitting}
         type="submit"
       >

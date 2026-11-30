@@ -13,7 +13,14 @@ vi.mock("@/lib/supabase/server", () => ({
     from: (table: string) => {
       if (table === "profiles") {
         return {
-          select: () => ({ eq: () => ({ single: async () => ({ data: { role: "msr" }, error: null }) }) }),
+          select: () => ({
+            eq: () => ({
+              single: async () => ({
+                data: { role: "msr", full_name: "Délégué Exemple", region: "Casablanca" },
+                error: null,
+              }),
+            }),
+          }),
         };
       }
       if (table === "msr_doctors") {

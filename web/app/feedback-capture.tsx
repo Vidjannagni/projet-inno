@@ -287,13 +287,16 @@ export function FeedbackCapture({
       <div className="flex w-full items-center justify-center gap-4">
         <button
           aria-label={recording ? fr.app.stopAndSend : fr.app.record}
-          className={`flex h-36 w-36 shrink-0 touch-manipulation items-center justify-center rounded-full text-center text-base font-semibold text-white shadow-lg transition active:scale-95 disabled:cursor-wait disabled:opacity-60 ${
-            recording ? "animate-pulse bg-rose-700" : "bg-teal-800 hover:bg-teal-900"
+          className={`flex h-32 w-32 shrink-0 touch-manipulation flex-col items-center justify-center gap-2 rounded-full text-center text-sm font-semibold text-white shadow-[0_12px_28px_-10px_rgba(15,118,110,.65)] ring-8 ring-teal-100/70 transition active:scale-95 disabled:cursor-wait disabled:opacity-60 sm:h-36 sm:w-36 ${
+            recording ? "animate-pulse bg-rose-700 ring-rose-100" : "bg-gradient-to-br from-teal-700 to-teal-900 hover:from-teal-800 hover:to-teal-950"
           }`}
           disabled={submitting}
           onClick={toggleRecording}
           type="button"
         >
+          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/15">
+            {recording ? <StopIcon /> : <MicrophoneIcon />}
+          </span>
           {recording ? fr.app.stopAndSend : fr.app.record}
         </button>
         <div className="flex flex-col items-center gap-2">
@@ -313,7 +316,7 @@ export function FeedbackCapture({
           />
           <button
             aria-label={fr.app.addPhoto}
-            className="flex min-h-16 min-w-20 flex-col items-center justify-center rounded-2xl border border-teal-200 bg-white px-3 text-xs font-semibold text-teal-900 shadow-sm hover:bg-teal-50 disabled:opacity-50"
+            className="flex min-h-16 min-w-20 flex-col items-center justify-center rounded-2xl border border-teal-200 bg-white px-3 text-xs font-semibold text-teal-900 shadow-[0_6px_18px_-12px_rgba(15,118,110,.55)] transition hover:-translate-y-0.5 hover:bg-teal-50 disabled:opacity-50"
             disabled={submitting || images.length >= MAX_PHOTOS}
             onClick={() => imageInput.current?.click()}
             type="button"
@@ -368,14 +371,14 @@ export function FeedbackCapture({
           {images.length || audioDraft ? fr.app.noteForDocument : fr.app.textPlaceholder}
         </label>
         <textarea
-          className="min-h-32 w-full resize-y rounded-2xl border border-slate-300 bg-white p-4 text-base leading-relaxed outline-none placeholder:text-slate-400 focus:border-teal-700 focus:ring-2 focus:ring-teal-700/20"
+          className="min-h-32 w-full resize-y rounded-2xl border border-slate-200 bg-white p-4 text-base leading-relaxed shadow-sm outline-none transition placeholder:text-slate-400 focus:border-teal-600 focus:ring-4 focus:ring-teal-600/10"
           id="feedback-text"
           onChange={(event) => setText(event.target.value)}
           placeholder={images.length || audioDraft ? fr.app.noteForDocument : fr.app.textPlaceholder}
           value={text}
         />
         <button
-          className="mt-3 min-h-14 w-full touch-manipulation rounded-2xl bg-slate-900 px-5 text-base font-semibold text-white hover:bg-slate-800 disabled:cursor-wait disabled:opacity-60"
+          className="mt-3 min-h-14 w-full touch-manipulation rounded-2xl bg-gradient-to-r from-teal-800 to-teal-700 px-5 text-base font-semibold text-white shadow-lg shadow-teal-900/15 transition hover:-translate-y-0.5 hover:from-teal-900 hover:to-teal-800 disabled:translate-y-0 disabled:cursor-wait disabled:opacity-60"
           disabled={submitting || recording}
           type="submit"
         >
@@ -419,6 +422,23 @@ function CameraIcon() {
     <svg aria-hidden="true" className="mb-1 h-5 w-5" fill="none" viewBox="0 0 24 24">
       <path d="M4 7.5h3l1.5-2h7l1.5 2h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z" stroke="currentColor" strokeWidth="1.7" />
       <circle cx="12" cy="13" r="3.3" stroke="currentColor" strokeWidth="1.7" />
+    </svg>
+  );
+}
+
+function MicrophoneIcon() {
+  return (
+    <svg aria-hidden="true" className="h-6 w-6" fill="none" viewBox="0 0 24 24">
+      <rect height="12" rx="4" stroke="currentColor" strokeWidth="1.8" width="7" x="8.5" y="3" />
+      <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21m-3 0h6" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
+    </svg>
+  );
+}
+
+function StopIcon() {
+  return (
+    <svg aria-hidden="true" className="h-5 w-5" fill="currentColor" viewBox="0 0 24 24">
+      <rect height="12" rx="2" width="12" x="6" y="6" />
     </svg>
   );
 }

@@ -57,9 +57,12 @@ export function FeedbackHistory({
           {emptyMessage}
         </p>
       ) : (
-        <ol className="space-y-3">
+        <ol className="relative space-y-3 before:absolute before:bottom-5 before:left-[1.4rem] before:top-5 before:w-px before:bg-slate-200">
           {filtered.map((feedback) => (
-            <li className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm" key={feedback.id}>
+            <li className="relative ml-5 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_8px_24px_-20px_rgba(15,23,42,.35)] transition hover:border-teal-200 sm:p-5" key={feedback.id}>
+              <span aria-hidden="true" className={`absolute -left-[1.7rem] top-5 h-3 w-3 rounded-full border-2 border-white ring-1 ${
+                feedback.processing_status === "completed" ? "bg-emerald-500 ring-emerald-200" : "bg-amber-400 ring-amber-200"
+              }`} />
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   {showDoctor && feedback.doctor && (

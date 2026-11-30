@@ -77,20 +77,44 @@ export default async function ManagerHomePage() {
     console.error("Chargement du territoire impossible.", territoryError);
     throw new Error(fr.errors.loadRecent);
   }
+  const weeklyTotal = [...weeklyCounts.values()].reduce((total, count) => total + count, 0);
+  const portfolioTotal = [...portfolioCounts.values()].reduce((total, portfolio) => total + portfolio.size, 0);
+  const coveredTotal = [...coveredCounts.values()].reduce((total, covered) => total + covered.size, 0);
+  const overallCoverage = formatPercentage(coveredTotal, portfolioTotal);
 
   return (
     <main className="mx-auto min-h-screen max-w-5xl px-4 pb-10 pt-5 sm:px-6 sm:pt-8">
       <AppHeader />
-      <header className="mb-6">
-        <p className="text-sm font-semibold text-teal-800">{fr.app.territoryPrefix}</p>
-        <h1 className="mt-1 text-2xl font-bold text-slate-900">
-          {territory?.name ?? profile.region ?? fr.app.profileNoTerritory}
-        </h1>
+      <header className="relative mb-7 overflow-hidden rounded-[1.75rem] bg-gradient-to-br from-teal-900 via-teal-800 to-cyan-900 p-6 text-white shadow-xl shadow-teal-950/10 sm:p-8">
+        <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-32 h-80 w-80 rounded-full border-[34px] border-white/[0.06]" />
+        <div className="relative grid items-end gap-7 sm:grid-cols-[1fr_auto]">
+          <div>
+            <p className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-teal-50">
+              <span className="h-1.5 w-1.5 rounded-full bg-teal-200" />
+              {fr.app.territoryPrefix} {territory?.name ?? profile.region ?? fr.app.profileNoTerritory}
+            </p>
+            <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">{fr.app.managerWelcome}</h1>
+            <p className="mt-2 max-w-lg text-sm leading-6 text-teal-50/85">{fr.app.managerIntro}</p>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:w-64 sm:grid-cols-1">
+            <HeroStat label={fr.app.teamCount.replace("{count}", String(msrs.length))} value={String(msrs.length)} />
+            <HeroStat label={fr.app.activityThisWeek} value={String(weeklyTotal)} suffix={fr.app.feedbackCountLabel} />
+            <HeroStat label={fr.app.portfolioCovered} value={`${overallCoverage} %`} />
+          </div>
+        </div>
       </header>
       <section>
-        <h2 className="mb-3 text-lg font-bold text-slate-900">{fr.app.msrListTitle}</h2>
+        <div className="mb-4 flex items-end justify-between gap-3 px-1">
+          <div>
+            <h2 className="text-xl font-bold tracking-tight text-slate-900">{fr.app.msrListTitle}</h2>
+            <p className="mt-1 text-sm text-slate-500">{fr.app.teamOverview}</p>
+          </div>
+          <span className="rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 shadow-sm ring-1 ring-slate-200">
+            {fr.app.teamCount.replace("{count}", String(msrs.length))}
+          </span>
+        </div>
         {msrs.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-600">
+          <p className="rounded-2xl border border-dashed border-slate-300 bg-white/80 p-8 text-center text-sm text-slate-600 shadow-sm">
             {fr.app.noTerritoryMsrs}
           </p>
         ) : (
@@ -101,10 +125,19 @@ export default async function ManagerHomePage() {
               return (
                 <li key={msr.id}>
                   <Link
-                    className="block rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-teal-300 hover:shadow-md"
+                    className="group block rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_8px_24px_-20px_rgba(15,23,42,.4)] transition duration-200 hover:-translate-y-0.5 hover:border-teal-300 hover:shadow-[0_18px_32px_-20px_rgba(15,118,110,.4)]"
                     href={`/manager/msr/${msr.id}`}
                   >
-                    <h3 className="text-base font-semibold text-slate-900">{msr.full_name}</h3>
+                    <div className="flex items-center gap-3">
+                      <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-teal-50 text-sm font-bold text-teal-800">
+                        {msrInitials(msr.full_name)}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="truncate text-base font-semibold text-slate-900 group-hover:text-teal-900">{msr.full_name}</h3>
+                        <p className="mt-0.5 text-xs text-slate-500">{fr.app.msrDoctorsTitle}</p>
+                      </div>
+                      <span aria-hidden="true" className="text-slate-300 transition group-hover:text-teal-700">→</span>
+                    </div>
                     <div className="mt-4 grid grid-cols-2 gap-3">
                       <Metric label={fr.app.weeklyActivity} value={`${weeklyCounts.get(msr.id) ?? 0} ${fr.app.feedbackCountLabel}`} />
                       <Metric
@@ -126,10 +159,25 @@ export default async function ManagerHomePage() {
 
 function Metric({ label, value, detail }: { label: string; value: string; detail?: string }) {
   return (
-    <div className="rounded-xl bg-slate-50 p-3">
-      <p className="text-xs text-slate-500">{label}</p>
+    <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3">
+      <p className="text-[11px] font-medium text-slate-500">{label}</p>
       <p className="mt-1 font-bold text-slate-900">{value}</p>
       {detail && <p className="mt-1 text-xs text-slate-500">{detail}</p>}
     </div>
   );
+}
+
+function HeroStat({ label, value, suffix }: { label: string; value: string; suffix?: string }) {
+  return (
+    <div className="rounded-2xl border border-white/10 bg-white/10 p-3.5 backdrop-blur sm:p-4">
+      <p className="text-xl font-bold leading-none">{value}</p>
+      <p className="mt-1.5 text-[11px] leading-4 text-teal-50/80 sm:text-xs">
+        {suffix ? `${label} ${suffix}` : label}
+      </p>
+    </div>
+  );
+}
+
+function msrInitials(name: string) {
+  return name.trim().split(/\s+/u).slice(0, 2).map((part) => part[0]?.toLocaleUpperCase("fr") ?? "").join("");
 }

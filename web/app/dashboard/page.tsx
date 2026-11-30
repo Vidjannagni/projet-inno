@@ -374,7 +374,7 @@ export default async function DashboardPage({
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+    <main className="mx-auto min-h-screen max-w-7xl px-4 pb-10 pt-5 sm:px-6 sm:pt-8 lg:px-8">
       <AppHeader
         navigation={
           profile.role === "admin"
@@ -385,21 +385,31 @@ export default async function DashboardPage({
             : []
         }
       />
-      <header className="mb-7">
-        <h1 className="mt-1 text-2xl font-bold text-slate-900">
-          {fr.app.dashboardTitle}
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">{fr.app.dashboardSubtitle}</p>
+      <header className="relative mb-6 overflow-hidden rounded-[1.75rem] bg-gradient-to-br from-slate-950 via-slate-900 to-teal-950 p-6 text-white shadow-xl shadow-slate-950/10 sm:p-8">
+        <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-32 h-80 w-80 rounded-full border-[34px] border-white/[0.05]" />
+        <div className="relative flex items-end justify-between gap-5">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-[0.18em] text-teal-200">{fr.app.dashboardEyebrow}</p>
+            <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{fr.app.dashboardTitle}</h1>
+            <p className="mt-2 text-sm text-slate-300">{fr.app.dashboardSubtitle}</p>
+          </div>
+          <span aria-hidden="true" className="hidden h-14 w-14 items-center justify-center rounded-2xl border border-white/10 bg-white/10 text-teal-100 sm:flex">
+            <DashboardIcon />
+          </span>
+        </div>
       </header>
 
       <form
         action="/dashboard"
-        className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6"
+        className="grid gap-3 rounded-[1.5rem] border border-slate-200/80 bg-white/90 p-4 shadow-[0_12px_30px_-24px_rgba(15,23,42,.35)] backdrop-blur sm:grid-cols-2 sm:p-5 lg:grid-cols-4 xl:grid-cols-6"
       >
+        <div className="sm:col-span-2 lg:col-span-4 xl:col-span-6">
+          <h2 className="text-sm font-bold text-slate-900">{fr.app.dashboardFilterIntro}</h2>
+        </div>
         <label className="text-sm font-medium text-slate-700">
           {fr.app.filterTerritory}
           <select
-            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3 disabled:bg-slate-100"
+            className="mt-1 min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-sm text-slate-800 outline-none transition focus:border-teal-600 focus:bg-white focus:ring-4 focus:ring-teal-600/10 disabled:bg-slate-100"
             disabled={profile.role === "manager"}
             name="territory"
             defaultValue={territoryFilter}
@@ -413,7 +423,7 @@ export default async function DashboardPage({
         <label className="text-sm font-medium text-slate-700">
           {fr.app.filterManager}
           <select
-            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3 disabled:bg-slate-100"
+            className="mt-1 min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-sm text-slate-800 outline-none transition focus:border-teal-600 focus:bg-white focus:ring-4 focus:ring-teal-600/10 disabled:bg-slate-100"
             disabled={profile.role === "manager"}
             name="manager"
             defaultValue={managerFilter}
@@ -426,7 +436,7 @@ export default async function DashboardPage({
         </label>
         <label className="text-sm font-medium text-slate-700">
           {fr.app.filterMsr}
-          <select className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3" name="msr" defaultValue={msrFilter}>
+          <select className="mt-1 min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-sm text-slate-800 outline-none transition focus:border-teal-600 focus:bg-white focus:ring-4 focus:ring-teal-600/10" name="msr" defaultValue={msrFilter}>
             <option value="">{fr.app.msrAll}</option>
             {availableMsrs.map((msr) => (
               <option key={msr.id} value={msr.id}>{msr.full_name}</option>
@@ -435,7 +445,7 @@ export default async function DashboardPage({
         </label>
         <label className="text-sm font-medium text-slate-700">
           {fr.app.filterDoctorSpecialty}
-          <select className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3" name="specialty" defaultValue={specialtyFilter}>
+          <select className="mt-1 min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-sm text-slate-800 outline-none transition focus:border-teal-600 focus:bg-white focus:ring-4 focus:ring-teal-600/10" name="specialty" defaultValue={specialtyFilter}>
             <option value="">{fr.app.specialtyAll}</option>
             {specialties.map((specialty) => (
               <option key={specialty} value={specialty}>{specialty}</option>
@@ -444,7 +454,7 @@ export default async function DashboardPage({
         </label>
         <label className="text-sm font-medium text-slate-700">
           {fr.app.filterDoctor}
-          <select className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3" name="doctor" defaultValue={doctorFilter}>
+          <select className="mt-1 min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-sm text-slate-800 outline-none transition focus:border-teal-600 focus:bg-white focus:ring-4 focus:ring-teal-600/10" name="doctor" defaultValue={doctorFilter}>
             <option value="">{fr.app.doctorAll}</option>
             {availableDoctors.map((doctor) => (
               <option key={doctor.id} value={doctor.id}>{doctor.full_name}</option>
@@ -453,7 +463,7 @@ export default async function DashboardPage({
         </label>
         <label className="text-sm font-medium text-slate-700">
           {fr.app.filterProduct}
-          <select className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3" name="product" defaultValue={productFilter}>
+          <select className="mt-1 min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-sm text-slate-800 outline-none transition focus:border-teal-600 focus:bg-white focus:ring-4 focus:ring-teal-600/10" name="product" defaultValue={productFilter}>
             <option value="">{fr.app.filterAll}</option>
               {products.map((product) => (
                 <option key={product.id} value={product.id}>
@@ -464,7 +474,7 @@ export default async function DashboardPage({
         </label>
         <label className="text-sm font-medium text-slate-700">
             {fr.app.filterSegment}
-            <select className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3" name="segment" defaultValue={segmentFilter}>
+            <select className="mt-1 min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-sm text-slate-800 outline-none transition focus:border-teal-600 focus:bg-white focus:ring-4 focus:ring-teal-600/10" name="segment" defaultValue={segmentFilter}>
               <option value="">{fr.app.filterAll}</option>
               {segments.map((segment) => (
                 <option key={segment.id} value={segment.id}>
@@ -475,7 +485,7 @@ export default async function DashboardPage({
         </label>
         <label className="text-sm font-medium text-slate-700">
           {fr.app.filterRegion}
-          <select className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3" name="region" defaultValue={regionFilter}>
+          <select className="mt-1 min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-sm text-slate-800 outline-none transition focus:border-teal-600 focus:bg-white focus:ring-4 focus:ring-teal-600/10" name="region" defaultValue={regionFilter}>
             <option value="">{fr.app.filterAll}</option>
             {regions.map((region) => (
               <option key={region} value={region}>{region}</option>
@@ -484,7 +494,7 @@ export default async function DashboardPage({
         </label>
         <label className="text-sm font-medium text-slate-700">
           {fr.app.filterCategory}
-          <select className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3" name="category" defaultValue={categoryFilter}>
+          <select className="mt-1 min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-sm text-slate-800 outline-none transition focus:border-teal-600 focus:bg-white focus:ring-4 focus:ring-teal-600/10" name="category" defaultValue={categoryFilter}>
             <option value="">{fr.app.filterAll}</option>
             {categories.map((category) => (
               <option key={category.slug} value={category.slug}>{category.label_fr}</option>
@@ -493,13 +503,13 @@ export default async function DashboardPage({
         </label>
         <label className="text-sm font-medium text-slate-700">
           {fr.app.filterFrom}
-          <input className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3" type="date" name="from" defaultValue={from} />
+          <input className="mt-1 min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-sm text-slate-800 outline-none transition focus:border-teal-600 focus:bg-white focus:ring-4 focus:ring-teal-600/10" type="date" name="from" defaultValue={from} />
         </label>
         <label className="text-sm font-medium text-slate-700">
           {fr.app.filterTo}
-          <input className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3" type="date" name="to" defaultValue={to} />
+          <input className="mt-1 min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-sm text-slate-800 outline-none transition focus:border-teal-600 focus:bg-white focus:ring-4 focus:ring-teal-600/10" type="date" name="to" defaultValue={to} />
         </label>
-        <button className="min-h-11 self-end rounded-lg bg-slate-900 px-4 font-semibold text-white hover:bg-slate-800" type="submit">
+        <button className="min-h-11 self-end rounded-xl bg-teal-800 px-4 font-semibold text-white shadow-sm shadow-teal-900/15 transition hover:bg-teal-900" type="submit">
           {fr.app.filterApply}
         </button>
       </form>
@@ -585,12 +595,31 @@ function Kpi({
   value: string;
   detail?: string;
 }) {
+  const accent = label === fr.app.kpiNegative
+    ? "border-t-rose-400"
+    : label === fr.app.kpiNeedsReview
+      ? "border-t-amber-400"
+      : label === fr.app.kpiPositive
+        ? "border-t-emerald-400"
+        : label === fr.app.kpiMixed
+          ? "border-t-indigo-400"
+          : "border-t-teal-500";
   return (
-    <article className="rounded-2xl border border-slate-200 bg-white p-4">
-      <p className="text-xs font-medium text-slate-500">{label}</p>
-      <p className="mt-2 text-2xl font-bold text-slate-900">{value}</p>
+    <article className={`rounded-2xl border border-slate-200/80 border-t-[3px] ${accent} bg-white p-4 shadow-[0_8px_24px_-20px_rgba(15,23,42,.35)] transition hover:-translate-y-0.5 hover:shadow-md`}>
+      <p className="text-xs font-semibold text-slate-500">{label}</p>
+      <p className="mt-2 text-2xl font-bold tracking-tight text-slate-950">{value}</p>
       {detail && <p className="mt-1 text-xs text-slate-500">{detail}</p>}
     </article>
+  );
+}
+
+function DashboardIcon() {
+  return (
+    <svg aria-hidden="true" className="h-7 w-7" fill="none" viewBox="0 0 24 24">
+      <path d="M4 19V5m0 14h16" stroke="currentColor" strokeLinecap="round" strokeWidth="1.6" />
+      <path d="m7 15 3.2-3.5 2.7 2 4.8-6" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" />
+      <circle cx="17.7" cy="7.5" r="1.5" fill="currentColor" />
+    </svg>
   );
 }
 
