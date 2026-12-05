@@ -18,7 +18,6 @@ export default function RootLayout() {
 function AuthGate() {
   const router = useRouter();
   const { session, loading, biometricReady, accessChecked, locked, restricted, error, verifyBiometrics } = useAuth();
-  if (process.env.EXPO_PUBLIC_DEMO_MODE === "true") return <><StatusBar style="dark" /><Stack screenOptions={{ headerShown: false }} /></>;
   if (loading) return <Loading label="Chargement de la session…" />;
   if (!session) return <Redirect href="/login" />;
   if (!biometricReady) return <Loading label="Vérification de l’appareil…" />;

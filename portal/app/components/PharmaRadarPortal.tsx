@@ -5,7 +5,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { getSupabaseClient } from "./supabase";
 import { filterObservations } from "./filterObservations";
-import { DemoPortal } from "./DemoPortal";
 
 type Section = "overview" | "cockpit" | "observations" | "catalogue" | "vigilance" | "media" | "admin";
 type Priority = "critique" | "haute" | "opportunite";
@@ -58,11 +57,6 @@ const navigation: { id: Section; label: string }[] = [
 ];
 
 export function PharmaRadarPortal() {
-  if (process.env.NEXT_PUBLIC_DEMO_MODE === "true") return <DemoPortal />;
-  return <AuthenticatedPortal />;
-}
-
-function AuthenticatedPortal() {
   const [session, setSession] = useState<Session | null>(null);
   const [role, setRole] = useState("");
   const [section, setSection] = useState<Section>("overview");
@@ -340,8 +334,6 @@ function AuthenticatedPortal() {
   }
 
   const sectionLabel = navigation.find((item) => item.id === section)?.label ?? navigation[0].label;
-  const isDemo = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
-
   return (
     <div className="portal-shell">
       <aside className="sidebar">
@@ -361,7 +353,6 @@ function AuthenticatedPortal() {
           <div className="topline">
             <h1 className="page-heading">{sectionLabel}</h1>
             <div className="top-actions">
-              {isDemo ? <span className="demo-badge">DÉMO</span> : null}
               <span className="last-updated">{updatedAt ? `Actualisé ${updatedAt}` : "Actualisation automatique · 3 s"}</span>
             </div>
           </div>

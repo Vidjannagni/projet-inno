@@ -82,18 +82,6 @@ export function ProfileScreen({ session }: { session: Session }) {
   );
 }
 
-export function DemoProfileScreen() {
-  return (
-    <View style={styles.content}>
-      <Text style={styles.title}>Profil Démo</Text>
-      <View style={styles.card}>
-        <Text style={styles.label}>Mode public en lecture seule</Text>
-        <Text style={styles.copy}>Aucune session Supabase n’est ouverte. Les exemples affichés sont fictifs et aucune observation ne peut être envoyée.</Text>
-      </View>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   content: { flex: 1, padding: 17, paddingTop: 22, gap: 13 },
   title: { paddingLeft: 10, borderLeftWidth: 4, borderLeftColor: colors.bright, color: colors.night, fontSize: 26, fontWeight: "700", fontFamily: fonts.heading, fontStyle: "italic" },

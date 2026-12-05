@@ -36,7 +36,6 @@ button { cursor: pointer; }
 .last-updated { color: #72839c; font-size: 11px; }
 .top-actions { display: flex; align-items: center; gap: 12px; }
 .notice-state { margin: 0 0 14px; padding: 11px 13px; border: 1px solid #b5dcc1; border-radius: 12px; background: #edf8f0; color: #24643d; font-size: 12px; }
-.demo-badge { padding: 5px 9px; border: 1px solid #eac178; border-radius: 99px; background: #fff4dc; color: #79500a; font-size: 10px; font-weight: 800; letter-spacing: .08em; }
 .section-title { display: inline-flex; align-items: center; min-height: 31px; padding: 5px 12px; border-radius: 99px; background: var(--pr-pale); color: var(--pr-night); font-size: 12px; font-weight: 800; }
 .strong-label { display: inline-flex; align-items: center; padding: 5px 10px; border-radius: 99px; background: var(--pr-night); color: white; font-size: 10px; font-weight: 800; }
 .card { border: 1px solid var(--pr-border); border-radius: 19px; background: var(--pr-surface); box-shadow: 0 9px 28px rgb(11 44 107 / 5%); }

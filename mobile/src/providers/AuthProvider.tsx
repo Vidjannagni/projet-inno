@@ -7,7 +7,6 @@ import { apiRequest, loadMsrData, type Doctor, type MsrSummary, type Observation
 import { getSupabaseClient, isSupabaseConfigured } from "../lib/supabase";
 
 const BIOMETRIC_KEY = "pharmaradar.biometric.enabled";
-const DEMO_MODE = process.env.EXPO_PUBLIC_DEMO_MODE === "true";
 
 type AuthState = {
   session: Session | null;
@@ -30,8 +29,8 @@ const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
-  const [loading, setLoading] = useState(() => isSupabaseConfigured() && !DEMO_MODE);
-  const [biometricReady, setBiometricReady] = useState(() => !isSupabaseConfigured() || DEMO_MODE);
+  const [loading, setLoading] = useState(() => isSupabaseConfigured());
+  const [biometricReady, setBiometricReady] = useState(() => !isSupabaseConfigured());
   const [accessChecked, setAccessChecked] = useState(false);
   const [locked, setLocked] = useState(false);
   const [restricted, setRestricted] = useState(false);
@@ -43,7 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const checkedSession = useRef<string | null>(null);
 
   useEffect(() => {
-    if (DEMO_MODE || !isSupabaseConfigured()) {
+    if (!isSupabaseConfigured()) {
       return;
     }
     let active = true;

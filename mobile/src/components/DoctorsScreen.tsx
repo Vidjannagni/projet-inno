@@ -7,12 +7,10 @@ import { colors, fonts, radii } from "../theme";
 export function DoctorsScreen({
   doctors,
   observations,
-  readOnly = false,
   onNewObservation,
 }: {
   doctors: Doctor[];
   observations: Observation[];
-  readOnly?: boolean;
   onNewObservation: (doctor: Doctor) => void;
 }) {
   const [query, setQuery] = useState("");
@@ -28,9 +26,9 @@ export function DoctorsScreen({
         <Pressable onPress={() => setSelected(null)}><Text style={styles.back}>‹ Mes médecins</Text></Pressable>
         <Text style={styles.title}>{selected.full_name}</Text>
         <Text style={styles.subtitle}>{selected.specialty}{selected.city ? ` · ${selected.city}` : ""}</Text>
-        {!readOnly ? <Pressable onPress={() => onNewObservation(selected)} style={styles.button}>
+        <Pressable onPress={() => onNewObservation(selected)} style={styles.button}>
           <Text style={styles.buttonText}>Nouvelle observation pour ce médecin</Text>
-        </Pressable> : null}
+        </Pressable>
         <Text style={styles.section}>Historique</Text>
         {history.length
           ? history.map((observation) => <ObservationCard key={observation.id} observation={observation} />)

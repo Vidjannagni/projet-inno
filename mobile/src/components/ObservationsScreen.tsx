@@ -9,26 +9,19 @@ export function ObservationsScreen({
   summary,
   observations,
   doctor,
-  demo,
-  readOnly = false,
   onSent,
 }: {
   firstName: string;
   summary: MsrSummary | null;
   observations: Observation[];
   doctor: Doctor | null;
-  demo: boolean;
-  readOnly?: boolean;
   onSent: () => void;
 }) {
   const counts = summary?.categories;
   return (
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <View style={styles.header}>
-        <View style={styles.kickerRow}>
-          <Text style={styles.kicker}>PHARMARADAR · SOTHEMA</Text>
-          {demo ? <Text style={styles.demoBadge}>Démo</Text> : null}
-        </View>
+        <Text style={styles.kicker}>PHARMARADAR · SOTHEMA</Text>
         <Text style={styles.title}>Bonjour {firstName}</Text>
         <Text style={styles.subtitle}>Votre veille terrain, simplement.</Text>
       </View>
@@ -41,9 +34,7 @@ export function ObservationsScreen({
         <CategoryCard label="Visites médicales" value={counts?.visites_medicales} />
         <CategoryCard label="Produits Sothema" value={counts?.produits_sothema} />
       </View>
-      {readOnly
-        ? <Text style={styles.readOnly}>Mode Démo : la saisie et l’envoi sont désactivés.</Text>
-        : <ObservationCapture doctor={doctor} onSent={onSent} />}
+      <ObservationCapture doctor={doctor} onSent={onSent} />
       <View style={styles.historyHeader}>
         <Text style={styles.sectionTitle}>Mes observations</Text>
         <Text style={styles.muted}>Récentes</Text>
@@ -67,9 +58,7 @@ function CategoryCard({ label, value }: { label: string; value?: number }) {
 const styles = StyleSheet.create({
   content: { paddingHorizontal: 17, paddingTop: 20, paddingBottom: 28, gap: 15 },
   header: { paddingBottom: 3 },
-  kickerRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   kicker: { color: colors.bright, fontSize: 10, fontWeight: "800", letterSpacing: 1.2, fontFamily: fonts.body },
-  demoBadge: { overflow: "hidden", paddingHorizontal: 7, paddingVertical: 3, borderRadius: 9, color: colors.surface, backgroundColor: colors.night, fontSize: 10, fontWeight: "700", fontFamily: fonts.body },
   title: { marginTop: 6, paddingLeft: 10, borderLeftWidth: 4, borderLeftColor: colors.bright, color: colors.night, fontSize: 28, fontWeight: "700", fontFamily: fonts.heading, fontStyle: "italic" },
   subtitle: { marginTop: 4, color: "#526786", fontSize: 13, fontFamily: fonts.body },
   stat: { flexDirection: "row", alignItems: "baseline", gap: 8, padding: 16, borderRadius: radii.card, backgroundColor: colors.night },
@@ -83,5 +72,4 @@ const styles = StyleSheet.create({
   sectionTitle: { color: colors.text, fontSize: 18, fontWeight: "700", fontFamily: fonts.body },
   muted: { color: "#6E7F99", fontSize: 12, fontFamily: fonts.body },
   empty: { padding: 23, borderWidth: 1, borderStyle: "dashed", borderColor: colors.border, borderRadius: radii.card, color: "#5D6E8B", backgroundColor: colors.surface, textAlign: "center", fontSize: 13, fontFamily: fonts.body },
-  readOnly: { padding: 14, borderRadius: radii.card, color: colors.night, backgroundColor: colors.pale, textAlign: "center", fontSize: 13, fontFamily: fonts.body },
 });

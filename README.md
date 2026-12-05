@@ -28,7 +28,7 @@ supabase/migrations/20261205001000_pharmaradar_decision_actions.sql
 
 Les migrations créent un bucket média privé, les journaux d'accès, les références de rétention et les actions décisionnelles liées à leurs preuves. N'appliquez-les qu'au projet Supabase voulu. Le catalogue `supabase/data/sothema_products.csv` est conservé tel quel.
 
-Pour un essai avec les comptes et données fictifs déjà fournis, configurez `web/.env.local` à partir de `web/.env.example`, renseignez les URL Supabase, la clé `service_role` et un `DEMO_USER_PASSWORD`, puis lancez `npm run seed` depuis `web/`. Les comptes de test incluent `msr.demo@example.test` et `marketing.demo@example.test`; le mot de passe est celui défini dans cette variable. Réservez ce seed aux environnements de démonstration et activez les badges « Démo » dans les deux clients.
+Le dépôt historique fournit des données fictives de test si nécessaire. Pour les utiliser, configurez `web/.env.local` à partir de `web/.env.example`, renseignez les URL Supabase, la clé `service_role` et un `DEMO_USER_PASSWORD`, puis lancez `npm run seed` depuis `web/`. Les comptes de test incluent `msr.demo@example.test` et `marketing.demo@example.test`; le mot de passe est celui défini dans cette variable. Utilisez un projet Supabase de test dédié.
 
 ### 2. Backend
 
@@ -52,7 +52,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Le portail démarre sur `http://localhost:3001`. L’exemple `.env.example` active le mode Démo public en lecture seule avec des exemples fictifs; lancez `npm run dev:demo` pour l’ouvrir sans connexion Supabase. Pour utiliser des données réelles, configurez Supabase et l’API, puis mettez `NEXT_PUBLIC_DEMO_MODE=false` dans `.env.local` et démarrez avec `npm run dev`. Ne désactivez pas l’authentification sur un environnement contenant des données réelles.
+Le portail démarre sur `http://localhost:3001`. Renseignez `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` et `NEXT_PUBLIC_API_URL=http://localhost:4000` dans `.env.local`; `PORTAL_ORIGIN=http://localhost:3001` doit être défini dans `backend/.env`. Une connexion avec un rôle `marketing` ou `admin` est requise.
 
 ### 4. Mobile avec Expo Go
 
@@ -62,7 +62,6 @@ Dans `mobile/.env`, renseignez les variables Expo publiques et l'adresse LAN du 
 EXPO_PUBLIC_API_URL=http://192.168.1.20:4000
 EXPO_PUBLIC_SUPABASE_URL=https://<projet>.supabase.co
 EXPO_PUBLIC_SUPABASE_ANON_KEY=<clé anon publique>
-EXPO_PUBLIC_DEMO_MODE=true
 ```
 
 Remplacez l'adresse IP par celle de votre ordinateur. Puis lancez :
@@ -73,7 +72,7 @@ npm install
 npx expo start --lan
 ```
 
-Scannez le QR code avec Expo Go. L’exemple `.env.example` active le mode Démo public en lecture seule; lancez `npm run start:demo` pour afficher les exemples sans connexion Supabase. Texte, médias et envois sont désactivés en Démo. Pour le fonctionnement réel, mettez `EXPO_PUBLIC_DEMO_MODE=false` dans `.env` et configurez l’API/Supabase. Sans le mode Démo, le micro et la caméra utilisent des modules disponibles dans Expo Go et l’envoi photo demande une confirmation de confidentialité. `expo-local-authentication` permet l'authentification biométrique de l'appareil sans envoyer ni stocker de visage. Limite : Face ID sur iOS ne peut pas être validé dans Expo Go; il faut un development build. L'application désactive cette option Face ID dans Expo Go et conserve la connexion par mot de passe.
+Scannez le QR code avec Expo Go et connectez-vous avec un compte Supabase de rôle `msr`. Le micro et la caméra utilisent des modules disponibles dans Expo Go et l’envoi photo demande une confirmation de confidentialité. `expo-local-authentication` permet l'authentification biométrique de l'appareil sans envoyer ni stocker de visage. Limite : Face ID sur iOS ne peut pas être validé dans Expo Go; il faut un development build. L'application désactive cette option Face ID dans Expo Go et conserve la connexion par mot de passe.
 
 ## Vérification
 
@@ -89,8 +88,8 @@ Scénario de validation : connecter un compte `msr`, enregistrer une note vocale
 
 ## Sécurité et limites
 
-- Les routes API et les données Supabase restent protégées par rôle : `msr` pour le mobile et son portefeuille, `marketing`/`admin` pour le portail. Les modes publics Démo n’utilisent aucune donnée réelle et sont en lecture seule.
+- Le portail et le mobile exigent une connexion; les routes API et les données Supabase sont protégées par rôle : `msr` pour le mobile et son portefeuille, `marketing`/`admin` pour le portail.
 - Les données libres sont anonymisées avant tout appel à un LLM externe. Les photos terrain ne sont pas envoyées à un fournisseur vision externe : le traitement vision externe reste bloqué tant qu'une étape de suppression des identifiants visuels n'est pas disponible.
 - Les médias sont stockés dans un bucket privé, conservés 30 jours par défaut (`MEDIA_RETENTION_DAYS`) et leur accès est journalisé. Le mobile et le backend exigent une confirmation avant l'envoi d'une photo; cette attestation n'est pas une détection automatique. Ne photographiez jamais un patient, une ordonnance nominative ou une donnée identifiante.
-- Les jeux de démonstration doivent contenir uniquement des données fictives et être signalés par « Démo ». Aucun indicateur ne doit être fabriqué.
+- Les tests et seeds utilisent des données fictives isolées des environnements réels. Aucun indicateur ne doit être fabriqué.
 - Les logos officiels PharmaRadar/Sothema ne sont pas présents dans le dépôt; les interfaces affichent les noms en texte jusqu'à réception des fichiers dans `assets/`.
