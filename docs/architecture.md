@@ -1,17 +1,31 @@
-# Architecture, territoires et anonymisation
+# Architecture PharmaRadar et référence historique
 
-## Architecture applicative
+## Architecture PharmaRadar v2
 
-- `web/` est l'unique application déployable : Next.js 15 App Router, TypeScript, interface mobile-first et routes API. La racine Vercel est `web/`.
-- `web/src/lib/ai/` contient le traitement IA TypeScript, exécuté exclusivement côté serveur. Les schémas de sortie sont validés avec Zod.
-- `supabase/` contient le schéma PostgreSQL, les migrations, les politiques RLS, les vues Power BI et le script de seed.
-- `evaluation/` contient les cas fictifs et le programme TypeScript exécuté par `npm run evaluate`.
+- `backend/` est l'API Node.js, Express et TypeScript. Elle vérifie les jetons Supabase, impose les rôles côté serveur et exécute le pipeline IA.
+- `portal/` est le cockpit marketing Next.js. Ses lectures sont actualisées sans rechargement toutes les trois secondes.
+- `mobile/` est l'application Expo Router des délégués. Elle envoie texte, audio ou photo sans écran de classement.
+- `shared/theme.json` contient les tokens de marque consommés par le portail et le mobile.
+- `supabase/` conserve PostgreSQL, Auth, RLS, le catalogue `data/sothema_products.csv` et les migrations. Les médias sont dans un bucket privé; `MEDIA_RETENTION_DAYS` règle la conservation (30 jours par défaut) et chaque lecture de média est journalisée.
+- `web/` reste l'application historique et n'est pas retirée avant validation du scénario de bout en bout de PharmaRadar.
 
-La route `POST /api/feedback` crée d'abord un retour à l'état `pending` et répond `202`. `after()` poursuit ensuite le traitement : transcription éventuelle, extraction vision de 1 à 3 photos, anonymisation, rapprochement produit, structuration, mise à jour du retour et création d'une alerte si un événement indésirable est détecté. Un échec est enregistré avec le statut `error`. Aucun audio brut ni texte non anonymisé n'est persisté; les photos sont éphémères par défaut.
+Les profils mobiles sont limités au rôle `msr` et à leur portefeuille; le portail accepte `marketing` et `admin`. Les vérifications du backend sont la frontière d'autorisation, pas l'affichage conditionnel dans les clients.
 
-`llm.ts` est l'unique point d'appel aux fournisseurs LLM, via `fetch`. Il valide le JSON par schéma et réessaie une fois en cas de réponse invalide. `LLM_PROVIDER=mock` est le choix par défaut ; DeepSeek, Mistral et Anthropic sont sélectionnables par configuration. La transcription française utilise `STT_PROVIDER=mock`, `groq` ou `openai`. Les modes mock permettent la démonstration et les tests sans clé ni coût externe.
+Le pipeline `backend/src/lib/ai/` reprend les modules et tests de l'application historique. `STT_PROVIDER=mock`, `LLM_PROVIDER=mock` et `VISION_PROVIDER=mock` permettent de tester sans fournisseur externe. Le texte est anonymisé avant tout appel à un LLM externe. Le traitement vision externe est bloqué pour les photos téléversées tant qu'elles n'ont pas fait l'objet d'un traitement d'anonymisation compatible; ne configurez pas un fournisseur vision externe pour les images terrain.
 
-`vision.ts` est le seul module qui appelle les fournisseurs d'image (Anthropic, OpenAI, Mistral ou Gemini) via `fetch`, avec une validation Zod stricte et un nouvel essai sur JSON invalide. `VISION_PROVIDER=mock` est le défaut. L'image est transmise directement au fournisseur vision configuré; les champs extraits passent ensuite par l'anonymiseur avant le LLM de structuration. `STORE_IMAGES=false` évite tout stockage de l'image; l'option de stockage utilise le bucket privé et une rétention de 30 jours.
+Le mobile et l'API exigent également une confirmation explicite de confidentialité pour chaque photo. Cette confirmation n'est pas une analyse automatique du contenu; la consigne interdit les photos de patients et de documents identifiants.
+
+Le catalogue Sothema est lu depuis `supabase/data/sothema_products.csv`. Les actions du cockpit sont persistées et portent les identifiants de leurs observations sources; le portail affiche les preuves correspondantes.
+
+## Architecture historique (`web/`)
+
+Les éléments ci-dessous documentent l'application conservée dans `web/`; ils ne décrivent pas les nouveaux parcours backend/mobile/portal. Le déploiement historique reste disponible pendant la transition.
+
+Cette application utilise Next.js App Router, TypeScript et des routes API. `web/src/lib/ai/` contient une copie antérieure du pipeline côté serveur. `evaluation/` conserve ses cas fictifs et son programme d'évaluation.
+
+Dans l'application historique, `POST /api/feedback` crée d'abord un retour à l'état `pending` et répond `202`. `after()` poursuit le traitement : transcription éventuelle, extraction vision, anonymisation, rapprochement produit, structuration et création éventuelle d'une alerte. Un échec est enregistré avec le statut `error`.
+
+Dans cette version historique, `llm.ts` est le point d'appel aux fournisseurs LLM et valide les sorties par schéma. Les modes `mock` existent pour la transcription, la vision et la structuration.
 
 ## Catalogue Sothema et rapprochement
 
@@ -31,7 +45,7 @@ Cette anonymisation est déterministe mais **ne remplace pas un outil de détect
 
 ## Données, rôles et reporting
 
-PostgreSQL stocke profils/rôles, segments thérapeutiques, produits, catégories, retours structurés, alertes, corrections et synthèses. Les politiques RLS limitent l'accès des MSR à leurs retours, des managers à leur équipe, et des rôles spécialisés à leurs fonctions. Le service-role Supabase est réservé au code serveur et au seed.
+PostgreSQL stocke profils/rôles, segments thérapeutiques, produits, catégories, retours structurés, alertes, corrections et synthèses. Le schéma/RLS conserve les rôles historiques manager et pharmacovigilance pour `web/`; l'API PharmaRadar n'accepte que `msr`, `marketing` et `admin`. Les MSR sont limités à leurs observations et à leur portefeuille; marketing/admin ont accès aux données du portail. Le service-role Supabase est réservé au code serveur et au seed.
 
 ## Territoires et portefeuille médecins
 

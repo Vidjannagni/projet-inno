@@ -1,0 +1,38 @@
+{
+  "expo": {
+    "name": "PharmaRadar",
+    "slug": "pharmaradar",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "pharmaradar",
+    "platforms": ["ios", "android"],
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "PharmaRadar utilise la biométrie de l’appareil pour confirmer votre identité."
+      }
+    },
+    "plugins": [
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "PharmaRadar utilise le microphone pour enregistrer une observation vocale."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "PharmaRadar accède aux photos pour joindre un document à une observation.",
+          "cameraPermission": "PharmaRadar utilise l’appareil photo pour joindre un document à une observation.",
+          "microphonePermission": false
+        }
+      ],
+      "expo-local-authentication",
+      "expo-secure-store",
+      "expo-font",
+      "expo-router"
+    ],
+    "android": { "predictiveBackGestureEnabled": false }
+  }
+}

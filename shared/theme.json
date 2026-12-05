@@ -1,0 +1,22 @@
+{
+  "colors": {
+    "night": "#0B2C6B",
+    "bright": "#1593E6",
+    "pale": "#D3EBFD",
+    "canvas": "#F4F9FE",
+    "surface": "#FFFFFF",
+    "border": "#BFDDF7",
+    "text": "#0B1F52",
+    "critical": "#D64545",
+    "high": "#E8901A",
+    "opportunity": "#2E9E5B"
+  },
+  "radii": {
+    "card": 20,
+    "control": 12
+  },
+  "fonts": {
+    "body": "Inter",
+    "heading": "Source Serif 4"
+  }
+}

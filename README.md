@@ -1,66 +1,96 @@
-# Retours terrain
+# PharmaRadar
 
-Application française mobile-first destinée aux délégués médicaux : saisie vocale, textuelle ou par photo de document sans étape de validation, structuration anonymisée, alertes de pharmacovigilance et tableau de bord marketing.
+PharmaRadar est la nouvelle plateforme Sothema de collecte et d'exploitation des remontées terrain : une application mobile Expo pour les délégués, un portail marketing Next.js et une API Node/Express. L'application historique `web/` reste disponible pendant la transition et ne sera pas supprimée avant validation du scénario de bout en bout.
 
 ## Architecture
 
-Le produit déployable est une seule application Next.js 15 (App Router, TypeScript) dans `web/`. Les routes API exécutent le pipeline IA côté serveur et enregistrent les données dans Supabase (PostgreSQL, Auth, RLS). Le traitement d'un retour est lancé après la réponse HTTP afin de ne pas bloquer l'écran de saisie.
+- [`mobile/`](./mobile/) : connexion Supabase, portefeuille médecins, observations texte/audio/photo et biométrie locale facultative.
+- [`backend/`](./backend/) : API TypeScript, contrôle des rôles côté serveur, synchronisation Supabase et pipeline IA/testé.
+- [`portal/`](./portal/) : cockpit marketing, preuves d'actions, filtres, correction, médias privés, export CSV et administration. Actualisation automatique toutes les 3 secondes.
+- [`shared/theme.json`](./shared/theme.json) : tokens visuels utilisés par le mobile et le portail.
+- [`supabase/`](./supabase/) : schéma, migrations et catalogue Sothema [`sothema_products.csv`](./supabase/data/sothema_products.csv).
+- [`web/`](./web/) : application historique conservée; son code n'est pas le démarrage recommandé pour PharmaRadar.
 
-Le pipeline TypeScript dans `web/src/lib/ai/` transcrit l'audio en français, extrait les éléments essentiels des documents photographiés, anonymise le texte avant l'appel au LLM de structuration, rapproche les produits du catalogue Sothema et structure le retour. Les photos sont traitées en mémoire et ne sont pas conservées par défaut (`STORE_IMAGES=false`). Les modes `mock` sont déterministes et fonctionnent sans clé. L'audio est temporaire et le texte non anonymisé n'est pas enregistré.
+Documentation de contexte : [architecture](./docs/architecture.md), [alignement CRM](./docs/CRM_ALIGNMENT.md), [confidentialité historique](./docs/privacy.md) et [déploiement historique](./docs/DEPLOY.md). Les deux derniers guides décrivent surtout `web/`; suivez les instructions ci-dessous pour les nouvelles applications.
 
-Les MSR travaillent depuis « Mes médecins » (`/`) avec un espace et un historique par médecin, ainsi qu'un retour rapide sans rattachement. Les managers disposent d'une vue limitée à leur territoire. Le tableau marketing comprend les filtres organisationnels et la couverture des portefeuilles.
+## Démarrage local
 
-Voir [l'architecture détaillée](./docs/architecture.md), l'[alignement CRM et l'import](./docs/CRM_ALIGNMENT.md), la [note de confidentialité](./docs/privacy.md) et le [guide Vercel](./docs/DEPLOY.md).
+Prérequis : Node.js 20.9+, npm et un projet Supabase. Le téléphone et le PC doivent être sur le même réseau Wi-Fi. Le backend écoute sur `0.0.0.0:4000`; utilisez l'adresse IP locale du PC dans la configuration mobile, pas `localhost`.
 
-## Démarrage local ou dans Codespaces
+### 1. Supabase
 
-Prérequis : Node.js 20.9 ou plus récent et un projet Supabase. Dans Codespaces, ouvrir le dépôt avec le devcontainer ; l'application web utilise le port 3000.
+Pour une base neuve, appliquez le schéma initial `supabase/schema.sql`. Pour une base issue de l'application historique, appliquez les migrations manquantes, notamment `20261129010000_territories_doctors.sql`, puis les migrations PharmaRadar :
 
-```sh
-cd web
-cp .env.example .env.local
-npm install
+```text
+supabase/migrations/20261205000000_pharmaradar_media.sql
+supabase/migrations/20261205001000_pharmaradar_decision_actions.sql
 ```
 
-Renseignez dans `web/.env.local` au minimum `NEXT_PUBLIC_SUPABASE_URL` et `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Pour le seed et les routes serveur, renseignez aussi `SUPABASE_SERVICE_ROLE_KEY`. Gardez `LLM_PROVIDER=mock`, `STT_PROVIDER=mock` et `VISION_PROVIDER=mock` pour tester sans fournisseur externe. Le seed a également besoin de `DEMO_USER_PASSWORD` (12 caractères minimum).
+Les migrations créent un bucket média privé, les journaux d'accès, les références de rétention et les actions décisionnelles liées à leurs preuves. N'appliquez-les qu'au projet Supabase voulu. Le catalogue `supabase/data/sothema_products.csv` est conservé tel quel.
 
-Pour un projet Supabase neuf, appliquez une seule fois le contenu complet de `supabase/schema.sql` dans **Supabase → SQL Editor**. Pour un projet existant, appliquez `supabase/migrations/20261129010000_territories_doctors.sql` dans le SQL Editor. Ensuite, relancez le seed depuis `web/` :
+Pour un essai avec les comptes et données fictifs déjà fournis, configurez `web/.env.local` à partir de `web/.env.example`, renseignez les URL Supabase, la clé `service_role` et un `DEMO_USER_PASSWORD`, puis lancez `npm run seed` depuis `web/`. Les comptes de test incluent `msr.demo@example.test` et `marketing.demo@example.test`; le mot de passe est celui défini dans cette variable. Réservez ce seed aux environnements de démonstration et activez les badges « Démo » dans les deux clients.
+
+### 2. Backend
 
 ```sh
-npm run seed
+cd backend
+npm install
+cp .env.example .env
 npm run dev
 ```
 
-Ouvrez `http://localhost:3000`. Les comptes de démonstration sont `msr.demo@example.test`, `manager.demo@example.test`, `marketing.demo@example.test`, `pharmacovigilance.demo@example.test` et `admin.demo@example.test`. Ils partagent le mot de passe configuré dans `DEMO_USER_PASSWORD`. Réservés aux environnements de démonstration ; ne pas les utiliser en production.
+Renseignez `SUPABASE_URL`, `SUPABASE_ANON_KEY` et `SUPABASE_SERVICE_ROLE_KEY` dans `backend/.env`. La clé `service_role` reste exclusivement côté serveur; ne la copiez jamais dans le portail ou l'application mobile. Le fichier d'exemple configure les mocks et un texte de transcription fictif pour le scénario concurrent/formation. Gardez les mocks actifs pour les essais locaux.
 
-Les variables et les étapes de configuration Vercel/Supabase Auth sont détaillées dans [docs/DEPLOY.md](./docs/DEPLOY.md). Ne commitez jamais `.env.local` ni une clé Supabase.
+### 3. Portail marketing
 
-### Données CRM et import
-
-Les médecins de démonstration sont fictifs. L'administration permet de gérer les territoires, médecins, rattachements manager/MSR et portefeuilles. Pour charger un export CRM, utilisez les modèles [médecins](./supabase/data/doctors_template.csv) et [portefeuilles](./supabase/data/portfolios_template.csv) depuis l'onglet « Import CSV » de `/admin`. Les colonnes et règles de rapprochement sont décrites dans [docs/CRM_ALIGNMENT.md](./docs/CRM_ALIGNMENT.md).
-
-## Catalogue de référence
-
-Le seed lit, sans le modifier, `supabase/data/sothema_products.csv` et importe ses segments, marques et présentations. Les marques sont uniques par segment, pas globalement : `COQ PARACETAMOL` existe en Pédiatrie et en Pneumologie et une mention non contextualisée doit rester à vérifier. Il n'y a pas de produit de remplacement pour l'Urologie, absente de la source. Une marque concurrente hors catalogue est conservée comme concurrent et ne doit pas être forcée vers un produit Sothema.
-
-Le rapprochement de produit est une aide à la structuration ; les scores faibles, ambiguïtés et autres motifs de doute sont signalés pour correction par marketing/manager. Voir [catalogue et anonymisation](./docs/architecture.md#catalogue-sothema-et-rapprochement).
-
-## Tests et évaluation
-
-Depuis `web/` :
+Dans un autre terminal :
 
 ```sh
-npm test
-npm run lint
-npm run typecheck
-npm run evaluate
-npm run build
+cd portal
+npm install
+cp .env.example .env.local
+npm run dev
 ```
 
-Le jeu d'évaluation contient 40 retours français fictifs associés à des marques réellement présentes au catalogue, couvrant les 16 segments, et 4 cas photo fictifs (notice, concurrent, document illisible, anonymisation). `npm run evaluate` exécute le pipeline avec les mocks et vérifie aussi le rappel des événements indésirables. Il échoue si un événement attendu n'est pas détecté ; les scores concernent ces jeux de test, pas une garantie sur des retours réels.
+Le portail démarre sur `http://localhost:3001`. L’exemple `.env.example` active le mode Démo public en lecture seule avec des exemples fictifs; lancez `npm run dev:demo` pour l’ouvrir sans connexion Supabase. Pour utiliser des données réelles, configurez Supabase et l’API, puis mettez `NEXT_PUBLIC_DEMO_MODE=false` dans `.env.local` et démarrez avec `npm run dev`. Ne désactivez pas l’authentification sur un environnement contenant des données réelles.
 
-## Power BI
+### 4. Mobile avec Expo Go
 
-Le schéma fournit les vues PostgreSQL `powerbi_feedback_overview`, `powerbi_feedback_daily` et `v_doctor_coverage`. Elles exposent notamment territoire, manager, MSR, médecin/spécialité/ville, couverture et mesures agrégées, sans texte libre dans les vues Power BI. Les privilèges de reporting limitent l'accès aux colonnes nécessaires.
+Dans `mobile/.env`, renseignez les variables Expo publiques et l'adresse LAN du PC :
 
-Dans Power BI, utilisez le connecteur PostgreSQL avec l'hôte, la base, le port et le mode SSL du projet Supabase, puis sélectionnez ces vues dans le schéma `public`. Configurez un compte de reporting dédié et accordez-lui le rôle `powerbi_reader` ; n'utilisez ni la clé `service_role` ni un compte propriétaire. Les vues et les privilèges sont définis dans [supabase/schema.sql](./supabase/schema.sql).
+```dotenv
+EXPO_PUBLIC_API_URL=http://192.168.1.20:4000
+EXPO_PUBLIC_SUPABASE_URL=https://<projet>.supabase.co
+EXPO_PUBLIC_SUPABASE_ANON_KEY=<clé anon publique>
+EXPO_PUBLIC_DEMO_MODE=true
+```
+
+Remplacez l'adresse IP par celle de votre ordinateur. Puis lancez :
+
+```sh
+cd mobile
+npm install
+npx expo start --lan
+```
+
+Scannez le QR code avec Expo Go. L’exemple `.env.example` active le mode Démo public en lecture seule; lancez `npm run start:demo` pour afficher les exemples sans connexion Supabase. Texte, médias et envois sont désactivés en Démo. Pour le fonctionnement réel, mettez `EXPO_PUBLIC_DEMO_MODE=false` dans `.env` et configurez l’API/Supabase. Sans le mode Démo, le micro et la caméra utilisent des modules disponibles dans Expo Go et l’envoi photo demande une confirmation de confidentialité. `expo-local-authentication` permet l'authentification biométrique de l'appareil sans envoyer ni stocker de visage. Limite : Face ID sur iOS ne peut pas être validé dans Expo Go; il faut un development build. L'application désactive cette option Face ID dans Expo Go et conserve la connexion par mot de passe.
+
+## Vérification
+
+Exécutez les contrôles depuis chaque application :
+
+```sh
+(cd backend && npm test && npm run lint && npm run typecheck)
+(cd portal && npm test && npm run lint && npm run typecheck && npm run build)
+(cd mobile && npm run lint && npm run typecheck && npx expo export --platform android)
+```
+
+Scénario de validation : connecter un compte `msr`, enregistrer une note vocale disant « Un concurrent propose une formation à un médecin », vérifier sa remontée et son classement dans le portail, ouvrir l'action du cockpit et sa preuve, puis exporter le CSV. Le traitement mock de transcription est paramétrable via `STT_MOCK_TRANSCRIPT`. Le parcours complet nécessite un projet Supabase configuré avec les migrations et les comptes/portefeuilles appropriés; il n'a pas lieu automatiquement pendant les tests unitaires.
+
+## Sécurité et limites
+
+- Les routes API et les données Supabase restent protégées par rôle : `msr` pour le mobile et son portefeuille, `marketing`/`admin` pour le portail. Les modes publics Démo n’utilisent aucune donnée réelle et sont en lecture seule.
+- Les données libres sont anonymisées avant tout appel à un LLM externe. Les photos terrain ne sont pas envoyées à un fournisseur vision externe : le traitement vision externe reste bloqué tant qu'une étape de suppression des identifiants visuels n'est pas disponible.
+- Les médias sont stockés dans un bucket privé, conservés 30 jours par défaut (`MEDIA_RETENTION_DAYS`) et leur accès est journalisé. Le mobile et le backend exigent une confirmation avant l'envoi d'une photo; cette attestation n'est pas une détection automatique. Ne photographiez jamais un patient, une ordonnance nominative ou une donnée identifiante.
+- Les jeux de démonstration doivent contenir uniquement des données fictives et être signalés par « Démo ». Aucun indicateur ne doit être fabriqué.
+- Les logos officiels PharmaRadar/Sothema ne sont pas présents dans le dépôt; les interfaces affichent les noms en texte jusqu'à réception des fichiers dans `assets/`.
